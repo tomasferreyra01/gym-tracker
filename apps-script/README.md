@@ -93,7 +93,7 @@ Tips:
 
 - Treat the `sets` tab as **read-only**. Edits made directly in the Sheet are not picked up by
   the app and can be overwritten. Change or delete sets in the app instead.
-- Sorting, filtering, reordering columns and adding your own columns to the right are fine.
+- Sorting, filtering, reordering columns and adding your own columns to the right are fine (formulas in them are kept when the app updates a row).
 - Do your analysis in **another tab** (pivot tables, charts, `=QUERY(sets!A:O, …)`), and filter
   out rows where `deleted` is `TRUE`.
 - Do not rename the `sets` tab or the header cells.

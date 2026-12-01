@@ -384,6 +384,18 @@ function rowToRecord(row, col, formatDate) {
   return record;
 }
 
+/**
+ * A row as it must be written back to keep the columns this script does not know: where a cell
+ * holds a formula, the formula (not the value it currently shows) is what gets rewritten.
+ */
+function keepFormulas(valuesRow, formulasRow) {
+  if (!formulasRow) return valuesRow;
+  return valuesRow.map(function (value, i) {
+    const formula = formulasRow[i];
+    return typeof formula === 'string' && formula !== '' ? formula : value;
+  });
+}
+
 /** Record -> sheet row. Starts from `baseRow` so columns this script does not know are preserved. */
 function recordToRow(record, col, width, baseRow) {
   const row = [];
@@ -449,6 +461,12 @@ function readTable(create) {
     values = sheet.getDataRange().getValues();
     col = columnMap(values[0]);
   }
+  // Rewriting a row writes every cell of it. Columns added by hand next to the data may hold
+  // formulas, so those are read too (only when such columns exist, and only before a write).
+  const hasOwnColumns = values[0].some(function (name) {
+    return HEADERS.indexOf(String(name).trim()) === -1;
+  });
+  const formulas = create && hasOwnColumns ? sheet.getDataRange().getFormulas() : null;
   const timeZone = spreadsheet.getSpreadsheetTimeZone();
   const formatDate = function (d) {
     return Utilities.formatDate(d, timeZone, 'yyyy-MM-dd');
@@ -460,7 +478,7 @@ function readTable(create) {
     if (record.id === '' || table.records[record.id]) continue; // blank or duplicated row: ignore
     table.records[record.id] = record;
     table.rowNumbers[record.id] = r + 1;
-    table.rows[record.id] = values[r];
+    table.rows[record.id] = keepFormulas(values[r], formulas && formulas[r]);
   }
   return table;
 }

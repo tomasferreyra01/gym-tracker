@@ -28,10 +28,11 @@ interface PureApi {
   columnMap(header: unknown[]): Record<string, number>;
   rowToRecord(row: unknown[], col: Record<string, number>): Rec;
   recordToRow(record: Rec, col: Record<string, number>, width: number, base: unknown[] | null): unknown[];
+  keepFormulas(valuesRow: unknown[], formulasRow?: string[] | null): unknown[];
 }
 
 /** Evaluates the real Apps Script file and exposes its pure functions (no Google services run). */
-const gs = new Function(`${source}\nreturn { HEADERS, applyOps, selectSince, columnMap, rowToRecord, recordToRow, nextSyncedAt, backfillSyncedAt, contiguousRuns, toIso, invalidField, parseRequest, verifyToken, answer, requestError };`)() as PureApi;
+const gs = new Function(`${source}\nreturn { HEADERS, applyOps, selectSince, columnMap, rowToRecord, recordToRow, keepFormulas, nextSyncedAt, backfillSyncedAt, contiguousRuns, toIso, invalidField, parseRequest, verifyToken, answer, requestError };`)() as PureApi;
 
 /** "Now" on the server for validation: later than every timestamp used below. */
 const NOW = Date.parse('2026-06-01T00:00:00.000Z');
@@ -366,5 +367,20 @@ describe('Code.gs row mapping', () => {
     expect(back).not.toHaveProperty('rir');
     expect(back).not.toHaveProperty('note');
     expect(parseRemoteSet(back)).toEqual(set);
+  });
+
+  it('rewrites a formula in a column of the owner as the formula, not as the value it showed', () => {
+    // Regression: rows were rebuilt from getValues(), so "=F2*H2" in an extra column became 500.
+    const header = [...gs.HEADERS, 'volume'];
+    const col = gs.columnMap(header);
+    const set = makeSet({ id: 'a', weight: 100, reps: 5 });
+    const values = [...gs.recordToRow({ ...set, syncedAt: T1 }, col, header.length, null).slice(0, gs.HEADERS.length), 500];
+    const formulas = [...gs.HEADERS.map(() => ''), '=F2*H2'];
+    const base = gs.keepFormulas(values, formulas);
+    const row = gs.recordToRow({ ...set, reps: 6, syncedAt: T1 }, col, header.length, base);
+    expect(row[col.volume]).toBe('=F2*H2');
+    expect(row[col.reps]).toBe(6);
+    // Without formulas (no extra columns, or a read-only request) the values are used as they are.
+    expect(gs.keepFormulas(values, null)).toBe(values);
   });
 });
