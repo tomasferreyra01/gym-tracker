@@ -6,7 +6,7 @@ Data lives on the device (IndexedDB, works offline) and is optionally copied to 
 
 Screens: **Log** (pick a day, prefilled from your last session, +/- steppers), **History**
 (sessions by date, tap a set to edit or delete), **Progress** (top weight and estimated 1RM over
-time, records, weekly volume), **Settings** (day templates, sync).
+time, records, weekly volume), **Settings** (weekly schedule, routines, rest timer, sync).
 
 ## Local development
 

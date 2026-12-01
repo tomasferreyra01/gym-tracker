@@ -1,4 +1,7 @@
-import type { SetEntry } from '../workout/domain/types';
+import type { DayKey, SetEntry } from '../workout/domain/types';
+
+export const DAY_SHORT: Record<DayKey, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+export const DAY_LONG: Record<DayKey, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 
 export function fmtNum(n: number): string {
   return Number.isInteger(n) ? String(n) : String(+n.toFixed(2));

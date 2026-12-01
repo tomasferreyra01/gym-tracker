@@ -1,6 +1,6 @@
 import { RestSettings } from './RestSettings';
 import { SyncSettings } from './SyncSettings';
-import { TemplateEditor } from './TemplateEditor';
+import { RoutineSettings } from './RoutineSettings';
 
 export function SettingsScreen() {
   return (
@@ -8,9 +8,9 @@ export function SettingsScreen() {
       <header className="screen-head">
         <h1>Settings</h1>
       </header>
+      <RoutineSettings />
       <RestSettings />
       <SyncSettings />
-      <TemplateEditor />
     </div>
   );
 }

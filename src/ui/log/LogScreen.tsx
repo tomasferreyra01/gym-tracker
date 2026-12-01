@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Dashboard } from '../../workout/domain/dashboard';
-import { fromLocalDate } from '../../workout/domain/dates';
-import type { Routine, RoutineId, SetEntry } from '../../workout/domain/types';
+import { dayKeyOf, fromLocalDate } from '../../workout/domain/dates';
+import { inWeekOrder, type UpcomingRoutine } from '../../workout/domain/schedule';
+import type { Routine, RoutineId, SetEntry, WeekSchedule } from '../../workout/domain/types';
 import { normalizeName } from '../../workout/domain/units';
-import { routineTitle } from '../format';
+import { DAY_LONG, routineTitle } from '../format';
 import { useServices } from '../services';
 import { useToday } from '../useToday';
 import { ExercisePicker } from '../shared/ExercisePicker';
 import { PlusIcon } from '../shared/icons';
-import { Segmented } from '../shared/Segmented';
+import { RoutineChips } from '../shared/RoutineChips';
 import { ExerciseSection } from './ExerciseSection';
 import { TodayHero } from './TodayHero';
 
@@ -29,13 +30,21 @@ interface Props {
   dataVersion: number;
 }
 
+/** What the schedule says about the date being logged. */
+interface Week {
+  routines: Routine[];
+  schedule: WeekSchedule;
+  next?: UpcomingRoutine;
+}
+
 export function LogScreen({ active, dataVersion }: Props) {
   const { workout } = useServices();
   const date = useToday();
   // The routine picked by hand, remembered per date: a new date starts from its own default again.
   const [choice, setChoice] = useState<{ date: string; routineId: RoutineId } | null>(null);
-  const [routines, setRoutines] = useState<Routine[]>([]);
-  const [routineId, setRoutineId] = useState<RoutineId | null>(null);
+  /** undefined until the first load; afterwards null means a rest day with nothing logged */
+  const [routineId, setRoutineId] = useState<RoutineId | null>();
+  const [week, setWeek] = useState<Week | null>(null);
   const [exercises, setExercises] = useState<string[]>([]);
   const [daySets, setDaySets] = useState<SetEntry[]>([]);
   const [prIds, setPrIds] = useState<ReadonlySet<string>>(new Set());
@@ -49,13 +58,14 @@ export function LogScreen({ active, dataVersion }: Props) {
   const latest = useRef(0);
   const reload = useCallback(async () => {
     const request = ++latest.current;
-    const plan = await workout.getDayPlan(date);
-    // Default: the routine already being logged today, else the one planned for the weekday.
-    const picked = choice?.date === date && plan.routines.some((r) => r.id === choice.routineId) ? choice.routineId : plan.routineId;
+    const { routineId: planned, ...plan } = await workout.getDayPlan(date);
+    // Without a pick made today: the routine already being logged, else the one on the schedule.
+    // Both are read again on every load, so a schedule changed in Settings shows up right away.
+    const picked = choice?.date === date && plan.routines.some((r) => r.id === choice.routineId) ? choice.routineId : planned;
     const [session, sets] = await Promise.all([picked ? workout.getSession(date, picked) : [], workout.getDaySets(date)]);
     const { prIds: records, ...dashboard } = picked ? await workout.getDashboard(date, picked, session) : { ...EMPTY, prIds: new Set<string>() };
     if (request !== latest.current) return; // a newer reload (other routine/date) already took over
-    setRoutines(plan.routines);
+    setWeek(plan);
     setRoutineId(picked);
     setExercises(session);
     setDaySets(sets);
@@ -66,6 +76,12 @@ export function LogScreen({ active, dataVersion }: Props) {
   useEffect(() => {
     if (active) void reload();
   }, [reload, active, dataVersion]);
+
+  const pick = (id: RoutineId) => {
+    setChoice({ date, routineId: id });
+    setOpen(null);
+    setReveal(null);
+  };
 
   const openPicker = async (mode: Exclude<PickerMode, null>) => {
     setCatalog(await workout.getCatalog());
@@ -85,58 +101,62 @@ export function LogScreen({ active, dataVersion }: Props) {
     setReveal(name);
   };
 
-  const title = routines.find((r) => r.id === routineId)?.title;
   const cards = useMemo(() => new Map(board.cards.map((c) => [normalizeName(c.exercise), c])), [board]);
+  const ordered = useMemo(() => (week ? inWeekOrder(week.routines, week.schedule) : []), [week]);
+  const titleOf = (id: RoutineId | null | undefined) => {
+    const routine = week?.routines.find((r) => r.id === id);
+    return routine ? routineTitle(routine.title) : undefined;
+  };
+  const resting = week !== null && routineId === null;
 
   return (
     <div className="screen">
       <header className="screen-head">
         <p className="eyebrow">{fmtToday(date)}</p>
-        <h1>{title ? routineTitle(title) : 'Log'}</h1>
+        <h1>{resting ? 'Rest day' : (titleOf(routineId) ?? 'Log')}</h1>
       </header>
-      <TodayHero summary={board.summary} active={active} />
-      <div className="screen-bar">
-        <Segmented
-          label="Routine"
-          options={routines.map((r) => ({ value: r.id, label: routineTitle(r.title) }))}
-          value={routineId ?? undefined}
-          onChange={(id) => {
-            setChoice({ date, routineId: id });
-            setOpen(null);
-            setReveal(null);
-          }}
-        />
-      </div>
+      {routineId && <TodayHero summary={board.summary} active={active} />}
+      {week && (
+        <div className="screen-bar">
+          <RoutineChips label="Routine" routines={ordered} schedule={week.schedule} value={routineId ?? null} today={dayKeyOf(date)} onChange={pick} />
+        </div>
+      )}
 
-      <div className="exercise-list">
-        {routineId !== null && exercises.map((name) => (
-          <ExerciseSection
-            key={name}
-            service={workout}
-            date={date}
-            routineId={routineId}
-            exercise={name}
-            sets={daySets.filter((s) => normalizeName(s.exercise) === normalizeName(name))}
-            expanded={same(open, name)}
-            reveal={same(reveal, name)}
-            prIds={prIds}
-            card={cards.get(normalizeName(name))}
-            onToggle={() => {
-              setReveal(null);
-              setOpen(same(open, name) ? null : name);
-            }}
-            onSwap={() => void openPicker({ kind: 'swap', from: name })}
-            onChanged={() => void reload()}
-          />
-        ))}
-      </div>
+      {resting && week && <RestDay next={week.next} title={titleOf(week.next?.routineId)} onStart={pick} />}
 
-      <div className="group">
-        <button type="button" className="row add-exercise" onClick={() => void openPicker({ kind: 'extra' })}>
-          <PlusIcon size={20} />
-          Add exercise
-        </button>
-      </div>
+      {routineId && (
+        <>
+          <div className="exercise-list">
+            {exercises.map((name) => (
+              <ExerciseSection
+                key={name}
+                service={workout}
+                date={date}
+                routineId={routineId}
+                exercise={name}
+                sets={daySets.filter((s) => normalizeName(s.exercise) === normalizeName(name))}
+                expanded={same(open, name)}
+                reveal={same(reveal, name)}
+                prIds={prIds}
+                card={cards.get(normalizeName(name))}
+                onToggle={() => {
+                  setReveal(null);
+                  setOpen(same(open, name) ? null : name);
+                }}
+                onSwap={() => void openPicker({ kind: 'swap', from: name })}
+                onChanged={() => void reload()}
+              />
+            ))}
+          </div>
+
+          <div className="group">
+            <button type="button" className="row add-exercise" onClick={() => void openPicker({ kind: 'extra' })}>
+              <PlusIcon size={20} />
+              Add exercise
+            </button>
+          </div>
+        </>
+      )}
 
       {picker && (
         <ExercisePicker
@@ -147,5 +167,23 @@ export function LogScreen({ active, dataVersion }: Props) {
         />
       )}
     </div>
+  );
+}
+
+/** Nothing on the schedule today and nothing logged: say so calmly, and offer what comes next. */
+function RestDay({ next, title, onStart }: { next?: UpcomingRoutine; title?: string; onStart: (id: RoutineId) => void }) {
+  return (
+    <section className="group rest-day" aria-label="Rest day">
+      <p className="rest-day-lead">Nothing planned for today.</p>
+      <p className="rest-day-note">
+        {next && title ? `Next up is ${title} on ${DAY_LONG[next.dayKey]}. ` : 'No routine is on the schedule yet. '}
+        Pick a routine above to train anyway.
+      </p>
+      {next && title && (
+        <button type="button" className="secondary" onClick={() => onStart(next.routineId)}>
+          Start {title} now
+        </button>
+      )}
+    </section>
   );
 }
