@@ -128,3 +128,31 @@ main { padding: 0 max(16px, env(safe-area-inset-left)) calc(96px + env(safe-area
 .sync-status dt { color: var(--muted); }
 .sync-status dd { margin: 0; overflow-wrap: anywhere; }
 .sync-error { color: var(--danger); }
+
+/* History + Progress */
+.history-day { margin-bottom: 12px; }
+.history-date { font-size: 17px; }
+.history-ex h3, .card h3 { font-size: 15px; margin: 0 0 6px; }
+.history-ex + .history-ex { margin-top: 4px; }
+.more-btn { width: 100%; margin-top: 4px; }
+.exercise-pick { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 48px; padding: 0 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); font-weight: 600; text-align: left; }
+.exercise-pick .muted { font-size: 14px; font-weight: 500; flex: none; }
+.screen .card { margin-bottom: 12px; }
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart-grid { stroke: var(--border); stroke-width: 1; }
+.chart-tick { fill: var(--muted); font-size: 11px; }
+.chart .series-1 { color: var(--accent); }
+.chart .series-2 { color: var(--ok); }
+.chart-line { stroke: currentColor; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.chart-dot { fill: currentColor; stroke: var(--surface); stroke-width: 1.5; }
+.chart-bar { fill: var(--accent); }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.legend-item::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; background: currentColor; }
+.legend-item.s1::before { background: var(--accent); }
+.legend-item.s2::before { background: var(--ok); }
+.records { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; }
+.records dt { color: var(--muted); }
+.records dd { margin: 0; font-weight: 600; }
+.records dd .muted { font-weight: 400; font-size: 14px; }
+.records-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.chart-note { margin: 0; font-size: 13px; }

@@ -121,3 +121,90 @@ export function isPR(candidate: Pick<SetEntry, 'exercise' | 'weight' | 'unit' | 
   }
   return e1rm > best;
 }
+
+export interface ExerciseSession {
+  date: string;
+  /** Heaviest weight of the session in kg. */
+  topWeightKg: number;
+  /** Best estimated 1RM of the session in kg. */
+  e1rmKg: number;
+}
+
+/** Per-session series (ascending by date) for one exercise, ready to chart. */
+export function exerciseSeries(sets: SetEntry[], exercise: string): ExerciseSession[] {
+  const wanted = normalizeName(exercise);
+  const byDate = new Map<string, ExerciseSession>();
+  for (const s of live(sets)) {
+    if (normalizeName(s.exercise) !== wanted) continue;
+    const w = toKg(s.weight, s.unit);
+    const cur = byDate.get(s.date) ?? { date: s.date, topWeightKg: 0, e1rmKg: 0 };
+    cur.topWeightKg = Math.max(cur.topWeightKg, w);
+    cur.e1rmKg = Math.max(cur.e1rmKg, setE1rmKg(s));
+    byDate.set(s.date, cur);
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export interface ExerciseRecords {
+  bestE1rm?: PersonalRecord;
+  heaviest?: PersonalRecord;
+  /** Best reps at each distinct weight (kg, rounded to 0.1), heaviest first. */
+  repsAtWeight: { weightKg: number; reps: number; date: string }[];
+}
+
+/** All-time records for one exercise. Sets with no weight or reps are ignored. */
+export function exerciseRecords(sets: SetEntry[], exercise: string): ExerciseRecords {
+  const wanted = normalizeName(exercise);
+  let bestE1rm: PersonalRecord | undefined;
+  let heaviest: PersonalRecord | undefined;
+  const atWeight = new Map<number, { weightKg: number; reps: number; date: string }>();
+  for (const s of live(sets)) {
+    if (normalizeName(s.exercise) !== wanted || s.weight <= 0 || s.reps <= 0) continue;
+    const weightKg = toKg(s.weight, s.unit);
+    const rec: PersonalRecord = { exercise: s.exercise, date: s.date, weightKg, reps: s.reps, e1rmKg: setE1rmKg(s) };
+    if (!bestE1rm || rec.e1rmKg > bestE1rm.e1rmKg) bestE1rm = rec;
+    if (!heaviest || weightKg > heaviest.weightKg || (weightKg === heaviest.weightKg && s.reps > heaviest.reps)) heaviest = rec;
+    const key = Math.round(weightKg * 10) / 10;
+    const cur = atWeight.get(key);
+    if (!cur || s.reps > cur.reps) atWeight.set(key, { weightKg: key, reps: s.reps, date: s.date });
+  }
+  return { bestE1rm, heaviest, repsAtWeight: [...atWeight.values()].sort((a, b) => b.weightKg - a.weightKg) };
+}
+
+/** Exercise names (first-seen spelling) ordered by number of live sets, most logged first. */
+export function exercisesByUsage(sets: SetEntry[]): string[] {
+  const counts = new Map<string, { name: string; n: number }>();
+  for (const s of live(sets)) {
+    const key = normalizeName(s.exercise);
+    const cur = counts.get(key) ?? { name: s.exercise, n: 0 };
+    cur.n += 1;
+    counts.set(key, cur);
+  }
+  return [...counts.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).map((c) => c.name);
+}
+
+export interface SessionGroup {
+  date: string;
+  dayKey: SetEntry['dayKey'];
+  exercises: { exercise: string; sets: SetEntry[] }[];
+}
+
+/** History view model: sessions newest first, exercises in logging order, sets by side/number. */
+export function groupSessions(sets: SetEntry[]): SessionGroup[] {
+  const byDate = new Map<string, SetEntry[]>();
+  for (const s of live(sets)) byDate.set(s.date, [...(byDate.get(s.date) ?? []), s]);
+  return [...byDate.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([date, day]) => {
+      const ordered = [...day].sort((a, b) => a.createdAt - b.createdAt);
+      const exercises = new Map<string, { exercise: string; sets: SetEntry[] }>();
+      for (const s of ordered) {
+        const key = normalizeName(s.exercise);
+        const g = exercises.get(key) ?? { exercise: s.exercise, sets: [] };
+        g.sets.push(s);
+        exercises.set(key, g);
+      }
+      for (const g of exercises.values()) g.sets.sort((a, b) => a.setNumber - b.setNumber || a.createdAt - b.createdAt);
+      return { date, dayKey: ordered[0].dayKey, exercises: [...exercises.values()] };
+    });
+}
