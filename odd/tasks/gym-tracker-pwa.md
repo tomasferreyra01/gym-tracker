@@ -50,6 +50,10 @@ Replace the "RUTINA GYM 2026.xlsx" weekly-matrix spreadsheet with a mobile-first
 - [x] T5 History + Progress UI: per-exercise charts (top weight and e1RM in kg over time), PR list, weekly volume. Route: delegated.
 - [x] T6 PWA polish + deploy: manifest, icons, iOS meta/safe areas, GitHub Pages workflow, README with Apps Script + install setup. Route: delegated.
 - [x] T8 Visual redesign: minimal Apple/Vercel aesthetic. Route: delegated.
+- [ ] T9 Fix data integrity and sync findings F1–F12. Route: delegated.
+- [ ] T10 Fix security findings S1–S9. Route: delegated.
+- [ ] T11 Fix UI findings U1–U18. Route: delegated.
+- [ ] T12 Cleanup items from the review. Route: delegated.
 - [ ] T7 (deferred) Import historical xlsx data.
 
 ## Acceptance criteria
