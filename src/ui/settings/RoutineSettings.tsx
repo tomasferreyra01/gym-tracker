@@ -1,28 +1,28 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_ROUTINES } from '../../workout/domain/defaults';
-import { cleanRoutineTitle, inWeekOrder, MAX_ROUTINE_TITLE } from '../../workout/domain/schedule';
+import { cleanRoutineTitle, MAX_ROUTINE_TITLE } from '../../workout/domain/routines';
 import { addExercise, moveExercise, removeExercise } from '../../workout/domain/templates';
-import { DAY_KEYS, type DayKey, type Routine, type RoutineId, type WeekSchedule } from '../../workout/domain/types';
-import { DAY_LONG, routineTitle } from '../format';
+import type { Routine, RoutineId, WeeklyOrder } from '../../workout/domain/types';
+import { activeOrder, addToOrder, inWeekOrder, moveInOrder, removeFromOrder } from '../../workout/domain/weeklyOrder';
+import { routineTitle } from '../format';
 import { useServices } from '../services';
 import { ExercisePicker } from '../shared/ExercisePicker';
-import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, CloseIcon, PlusIcon } from '../shared/icons';
+import { ArrowDownIcon, ArrowUpIcon, CloseIcon, PlusIcon } from '../shared/icons';
 import { RoutineChips } from '../shared/RoutineChips';
 import { useAction } from '../shared/useAction';
 import { useConfirm } from '../shared/useConfirm';
 
-const REST = '';
 const isSeeded = (id: RoutineId) => DEFAULT_ROUTINES.some((r) => r.id === id);
 
 /**
- * Container for the two things that define the training week: which routine is done on which
- * weekday, and what each routine consists of. They share the list of routines, so a routine
- * renamed or deleted below is right away what the schedule offers.
+ * Container for the two things that define the training week: the order routines are done in,
+ * and what each routine consists of. They share the list of routines, so a routine renamed,
+ * created or deleted below is right away what the weekly order shows and offers.
  */
 export function RoutineSettings() {
   const { workout } = useServices();
   const [routines, setRoutines] = useState<Routine[]>([]);
-  const [schedule, setSchedule] = useState<WeekSchedule | null>(null);
+  const [stored, setStored] = useState<WeeklyOrder | null>(null);
   const [selected, setSelected] = useState<RoutineId | null>(null);
   const [creating, setCreating] = useState(false);
   const [catalog, setCatalog] = useState<string[] | null>(null);
@@ -30,13 +30,16 @@ export function RoutineSettings() {
 
   useEffect(() => {
     run(async () => {
-      const [list, week] = await Promise.all([workout.getRoutines(), workout.getSchedule()]);
+      const [list, week] = await Promise.all([workout.getRoutines(), workout.getWeeklyOrder()]);
       setRoutines(list);
-      setSchedule(week);
+      setStored(week);
     });
   }, [workout, run]);
 
-  const ordered = schedule ? inWeekOrder(routines, schedule) : routines;
+  // A routine that no longer exists is not shown, which is how the Log treats it.
+  const order = stored ? activeOrder(stored, routines) : [];
+  const ordered = inWeekOrder(routines, order);
+  const outside = ordered.filter((r) => !order.includes(r.id));
   const current = routines.find((r) => r.id === selected) ?? ordered[0];
 
   const replace = (next: Routine) => setRoutines((all) => all.map((r) => (r.id === next.id ? next : r)));
@@ -46,12 +49,10 @@ export function RoutineSettings() {
       await workout.saveRoutine(next);
     });
 
-  const assign = (day: DayKey, value: string) =>
+  const reorder = (next: WeeklyOrder) =>
     run(async () => {
-      if (!schedule) return;
-      const next = { ...schedule, [day]: value === REST ? null : value };
-      setSchedule(next);
-      await workout.saveSchedule(next);
+      setStored(next);
+      await workout.saveWeeklyOrder(next);
     });
 
   const create = (title: string) =>
@@ -73,7 +74,7 @@ export function RoutineSettings() {
   const remove = useConfirm(() =>
     run(async () => {
       if (!current) return;
-      setSchedule(await workout.deleteRoutine(current.id));
+      setStored(await workout.deleteRoutine(current.id));
       setRoutines((all) => all.filter((r) => r.id !== current.id));
       setSelected(null);
     }),
@@ -83,37 +84,58 @@ export function RoutineSettings() {
     remove.cancel();
   };
 
-  if (!schedule || !current) return null;
+  if (!stored || !current) return null;
 
   return (
     <>
       <section className="section">
-        <h2 className="section-label">Schedule</h2>
-        <div className="group schedule-list">
-          {DAY_KEYS.map((day) => {
-            // A routine that no longer exists reads as rest, which is how the Log treats it.
-            const value = routines.some((r) => r.id === schedule[day]) ? (schedule[day] as string) : REST;
-            return (
-              <label key={day} className="schedule-row">
-                <span className="schedule-day">{DAY_LONG[day]}</span>
-                <span className={value === REST ? 'schedule-pick is-rest' : 'schedule-pick'}>
-                  <select value={value} disabled={busy} onChange={(e) => assign(day, e.target.value)}>
-                    <option value={REST}>Rest</option>
-                    {routines.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {routineTitle(r.title)}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronRightIcon size={16} />
-                </span>
-              </label>
-            );
-          })}
-        </div>
+        <h2 className="section-label">Weekly order</h2>
+        {order.length > 0 ? (
+          <ol className="group template-list">
+            {order.map((id, i) => {
+              const title = routineTitle(routines.find((r) => r.id === id)?.title ?? id);
+              return (
+                <li key={id}>
+                  <span className="order-position" aria-hidden="true">
+                    {i + 1}
+                  </span>
+                  <span className="template-name">{title}</span>
+                  <span className="template-actions">
+                    <button type="button" aria-label={`Move ${title} earlier in the week`} disabled={busy || i === 0} onClick={() => reorder(moveInOrder(order, i, i - 1))}>
+                      <ArrowUpIcon size={20} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${title} later in the week`}
+                      disabled={busy || i === order.length - 1}
+                      onClick={() => reorder(moveInOrder(order, i, i + 1))}
+                    >
+                      <ArrowDownIcon size={20} />
+                    </button>
+                    <button type="button" aria-label={`Remove ${title} from the weekly order`} disabled={busy} onClick={() => reorder(removeFromOrder(order, id))}>
+                      <CloseIcon size={20} />
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <p className="empty">No routines in the weekly order yet.</p>
+        )}
+        {outside.length > 0 && (
+          <div className="routine-chips wrap" role="group" aria-label="Add to the weekly order">
+            {outside.map((r) => (
+              <button key={r.id} type="button" className="chip" disabled={busy} onClick={() => reorder(addToOrder(order, r.id))}>
+                <PlusIcon size={16} />
+                {routineTitle(r.title)}
+              </button>
+            ))}
+          </div>
+        )}
         <p className="section-note">
-          The routine the Log tab opens with on each day. Any routine can still be picked on any day, and each one is compared with its own previous
-          session whatever day that was. Stored on this device only.
+          Each week starts again from the top. If you miss a day, the next one waits for you. Any routine can still be picked on any day from the Log tab.
+          Stored on this device only.
         </p>
       </section>
 
@@ -123,7 +145,7 @@ export function RoutineSettings() {
           wrap
           label="Routine"
           routines={ordered}
-          schedule={schedule}
+          order={order}
           value={creating ? null : current.id}
           onChange={(id) => {
             disarm();

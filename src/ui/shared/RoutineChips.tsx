@@ -1,16 +1,19 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { daysOf } from '../../workout/domain/schedule';
-import type { DayKey, Routine, RoutineId, WeekSchedule } from '../../workout/domain/types';
-import { DAY_SHORT, routineTitle } from '../format';
+import type { Routine, RoutineId } from '../../workout/domain/types';
+import { routineTitle } from '../format';
+import { CheckIcon } from './icons';
 
 interface Props {
   label: string;
   /** in the order to show them */
   routines: Routine[];
-  schedule: WeekSchedule;
+  /** the weekly order: a routine in it carries its position */
+  order?: readonly RoutineId[];
+  /** routines done this week: marked with a check instead of their position */
+  done?: ReadonlySet<RoutineId>;
+  /** the routine to do next: marked "Up next" */
+  suggested?: RoutineId | null;
   value: RoutineId | null;
-  /** the weekday to highlight on the routine planned for it */
-  today?: DayKey;
   /** wrap onto more lines instead of scrolling sideways */
   wrap?: boolean;
   onChange: (id: RoutineId) => void;
@@ -19,10 +22,11 @@ interface Props {
 }
 
 /**
- * One chip per routine, each with the weekdays it is planned on. A row of them scrolls sideways
- * (five titles do not fit a phone as equal segments) and keeps the selected chip in view.
+ * One chip per routine, each with where it stands in the week: done, up next, or its position in
+ * the weekly order. A row of them scrolls sideways (five titles do not fit a phone as equal
+ * segments) and keeps the selected chip in view.
  */
-export function RoutineChips({ label, routines, schedule, value, today, wrap = false, onChange, children }: Props) {
+export function RoutineChips({ label, routines, order = [], done, suggested, value, wrap = false, onChange, children }: Props) {
   const row = useRef<HTMLDivElement>(null);
   const count = routines.length;
   useLayoutEffect(() => {
@@ -34,26 +38,32 @@ export function RoutineChips({ label, routines, schedule, value, today, wrap = f
 
   return (
     <div ref={row} className={wrap ? 'routine-chips wrap' : 'routine-chips'} role="group" aria-label={label}>
-      {routines.map((r) => {
-        const days = daysOf(schedule, r.id);
-        return (
-          <button
-            key={r.id}
-            type="button"
-            className={r.id === value ? 'chip routine-chip active' : 'chip routine-chip'}
-            aria-pressed={r.id === value}
-            onClick={() => onChange(r.id)}
-          >
-            {days.length > 0 && (
-              <span className={today !== undefined && days.includes(today) ? 'routine-chip-day today' : 'routine-chip-day'}>
-                {days.map((d) => DAY_SHORT[d]).join(' ')}
-              </span>
-            )}
-            {routineTitle(r.title)}
-          </button>
-        );
-      })}
+      {routines.map((r) => (
+        <button
+          key={r.id}
+          type="button"
+          className={r.id === value ? 'chip routine-chip active' : 'chip routine-chip'}
+          aria-pressed={r.id === value}
+          onClick={() => onChange(r.id)}
+        >
+          <Mark position={order.indexOf(r.id) + 1} done={done?.has(r.id) ?? false} next={r.id === suggested} />
+          {routineTitle(r.title)}
+        </button>
+      ))}
       {children}
     </div>
   );
+}
+
+function Mark({ position, done, next }: { position: number; done: boolean; next: boolean }) {
+  if (done)
+    return (
+      <span className="routine-chip-mark done">
+        <CheckIcon size={11} />
+        Done
+      </span>
+    );
+  if (next) return <span className="routine-chip-mark next">Up next</span>;
+  // A routine outside the weekly order has no place in the week to show.
+  return position > 0 ? <span className="routine-chip-mark">{position}</span> : null;
 }

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Dashboard } from '../../workout/domain/dashboard';
-import { dayKeyOf, fromLocalDate } from '../../workout/domain/dates';
-import { inWeekOrder, type UpcomingRoutine } from '../../workout/domain/schedule';
-import type { Routine, RoutineId, SetEntry, WeekSchedule } from '../../workout/domain/types';
+import type { DayPlan } from '../../workout/application/workoutService';
+import { fromLocalDate } from '../../workout/domain/dates';
+import type { RoutineId, SetEntry } from '../../workout/domain/types';
 import { normalizeName } from '../../workout/domain/units';
-import { DAY_LONG, routineTitle } from '../format';
+import { activeOrder, inWeekOrder } from '../../workout/domain/weeklyOrder';
+import { routineTitle } from '../format';
 import { useServices } from '../services';
 import { useToday } from '../useToday';
 import { ExercisePicker } from '../shared/ExercisePicker';
@@ -30,19 +31,15 @@ interface Props {
   dataVersion: number;
 }
 
-/** What the schedule says about the date being logged. */
-interface Week {
-  routines: Routine[];
-  schedule: WeekSchedule;
-  next?: UpcomingRoutine;
-}
+/** Where the training week stands on the date being logged. */
+type Week = Omit<DayPlan, 'routineId'>;
 
 export function LogScreen({ active, dataVersion }: Props) {
   const { workout } = useServices();
   const date = useToday();
   // The routine picked by hand, remembered per date: a new date starts from its own default again.
   const [choice, setChoice] = useState<{ date: string; routineId: RoutineId } | null>(null);
-  /** undefined until the first load; afterwards null means a rest day with nothing logged */
+  /** undefined until the first load; afterwards null means nothing logged today and nothing left to suggest */
   const [routineId, setRoutineId] = useState<RoutineId | null>();
   const [week, setWeek] = useState<Week | null>(null);
   const [exercises, setExercises] = useState<string[]>([]);
@@ -59,8 +56,8 @@ export function LogScreen({ active, dataVersion }: Props) {
   const reload = useCallback(async () => {
     const request = ++latest.current;
     const { routineId: planned, ...plan } = await workout.getDayPlan(date);
-    // Without a pick made today: the routine already being logged, else the one on the schedule.
-    // Both are read again on every load, so a schedule changed in Settings shows up right away.
+    // Without a pick made today: the routine already being logged, else the next of the weekly
+    // order. Both are read again on every load, so an order changed in Settings shows up right away.
     const picked = choice?.date === date && plan.routines.some((r) => r.id === choice.routineId) ? choice.routineId : planned;
     const [session, sets] = await Promise.all([picked ? workout.getSession(date, picked) : [], workout.getDaySets(date)]);
     const { prIds: records, ...dashboard } = picked ? await workout.getDashboard(date, picked, session) : { ...EMPTY, prIds: new Set<string>() };
@@ -102,27 +99,38 @@ export function LogScreen({ active, dataVersion }: Props) {
   };
 
   const cards = useMemo(() => new Map(board.cards.map((c) => [normalizeName(c.exercise), c])), [board]);
-  const ordered = useMemo(() => (week ? inWeekOrder(week.routines, week.schedule) : []), [week]);
+  const ordered = useMemo(() => (week ? inWeekOrder(week.routines, week.order) : []), [week]);
+  const inOrder = useMemo(() => (week ? activeOrder(week.order, week.routines) : []), [week]);
   const titleOf = (id: RoutineId | null | undefined) => {
     const routine = week?.routines.find((r) => r.id === id);
     return routine ? routineTitle(routine.title) : undefined;
   };
-  const resting = week !== null && routineId === null;
+  // Nothing open: every routine of the order is done this week, or there is no order to follow.
+  const idle = week !== null && routineId === null;
+  const complete = idle && inOrder.length > 0;
 
   return (
     <div className="screen">
       <header className="screen-head">
         <p className="eyebrow">{fmtToday(date)}</p>
-        <h1>{resting ? 'Rest day' : (titleOf(routineId) ?? 'Log')}</h1>
+        <h1>{complete ? 'Week complete' : (titleOf(routineId) ?? 'Log')}</h1>
       </header>
       {routineId && <TodayHero summary={board.summary} active={active} />}
       {week && (
         <div className="screen-bar">
-          <RoutineChips label="Routine" routines={ordered} schedule={week.schedule} value={routineId ?? null} today={dayKeyOf(date)} onChange={pick} />
+          <RoutineChips
+            label="Routine"
+            routines={ordered}
+            order={inOrder}
+            done={week.done}
+            suggested={week.suggested}
+            value={routineId ?? null}
+            onChange={pick}
+          />
         </div>
       )}
 
-      {resting && week && <RestDay next={week.next} title={titleOf(week.next?.routineId)} onStart={pick} />}
+      {idle && <WeekIdle first={titleOf(inOrder[0])} />}
 
       {routineId && (
         <>
@@ -170,20 +178,17 @@ export function LogScreen({ active, dataVersion }: Props) {
   );
 }
 
-/** Nothing on the schedule today and nothing logged: say so calmly, and offer what comes next. */
-function RestDay({ next, title, onStart }: { next?: UpcomingRoutine; title?: string; onStart: (id: RoutineId) => void }) {
+/**
+ * Nothing left to suggest and nothing logged today: say so calmly. `first` is the routine the
+ * week starts from, missing when the weekly order is empty.
+ */
+function WeekIdle({ first }: { first?: string }) {
   return (
-    <section className="group rest-day" aria-label="Rest day">
-      <p className="rest-day-lead">Nothing planned for today.</p>
+    <section className="group rest-day" aria-label={first ? 'Week complete' : 'No weekly order'}>
+      <p className="rest-day-lead">{first ? 'Every routine of your week is done.' : 'Your weekly order is empty.'}</p>
       <p className="rest-day-note">
-        {next && title ? `Next up is ${title} on ${DAY_LONG[next.dayKey]}. ` : 'No routine is on the schedule yet. '}
-        Pick a routine above to train anyway.
+        {first ? `Monday starts again from ${first}. Pick a routine above to train anyway.` : 'Add routines to it in Settings, or pick one above to train now.'}
       </p>
-      {next && title && (
-        <button type="button" className="secondary" onClick={() => onStart(next.routineId)}>
-          Start {title} now
-        </button>
-      )}
     </section>
   );
 }
