@@ -37,10 +37,20 @@ function doGet(e) {
   return respond(function () {
     const params = (e && e.parameter) || {};
     checkToken(params.token);
-    const table = readTable(false);
-    if (params.ping) return { ok: true, rows: Object.keys(table.records).length };
-    const selected = selectSince(table.records, params.since);
-    return { ok: true, sets: selected.sets, cursor: selected.cursor };
+    if (params.ping) return { ok: true, rows: Object.keys(readTable(false).records).length };
+    // Reads take the same lock as writes: a pull can never observe half of a batch, so the
+    // cursor it returns never skips rows that are still being written.
+    return withLock(function () {
+      const table = readTable(false);
+      // Rows without a usable syncedAt (pasted or hand-edited) would never match a cursor.
+      const stamped = backfillSyncedAt(table.records, nextSyncedAt(table.records, Date.now()));
+      if (stamped.length) {
+        writeChanges(table, stamped);
+        SpreadsheetApp.flush();
+      }
+      const selected = selectSince(table.records, params.since);
+      return { ok: true, sets: selected.sets, cursor: selected.cursor };
+    });
   });
 }
 
@@ -49,18 +59,24 @@ function doPost(e) {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     checkToken(body.token);
     const ops = Array.isArray(body.ops) ? body.ops : [];
-    const lock = LockService.getScriptLock();
-    lock.waitLock(25000);
-    try {
+    return withLock(function () {
       const table = readTable(true);
-      const result = applyOps(table.records, ops, new Date().toISOString());
+      const result = applyOps(table.records, ops, nextSyncedAt(table.records, Date.now()));
       writeChanges(table, result.changedIds);
       SpreadsheetApp.flush();
-      return { ok: true, applied: result.applied, skipped: result.skipped };
-    } finally {
-      lock.releaseLock();
-    }
+      return { ok: true, applied: result.applied, skipped: result.skipped, current: result.current };
+    });
   });
+}
+
+function withLock(work) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    return work();
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function respond(work) {
@@ -96,8 +112,41 @@ function toMillis(value) {
   return NaN;
 }
 
+/** ISO string for epoch milliseconds; '' for anything a Date cannot represent (never throws). */
 function toIso(ms) {
-  return isNaN(ms) ? '' : new Date(ms).toISOString();
+  return typeof ms === 'number' && isFinite(ms) && Math.abs(ms) <= 8.64e15 ? new Date(ms).toISOString() : '';
+}
+
+/**
+ * Server stamp for a batch: strictly after every stamp already in the sheet, even when two
+ * requests land in the same millisecond or the server clock steps back. Pull cursors compare
+ * with a strict ">", so a row must never receive a stamp at or below a cursor already handed out.
+ */
+function nextSyncedAt(records, nowMs) {
+  let latest = -Infinity;
+  Object.keys(records).forEach(function (id) {
+    const ms = Date.parse(records[id].syncedAt);
+    if (ms > latest) latest = ms;
+  });
+  return toIso(Math.max(nowMs, latest + 1));
+}
+
+/** Stamps rows whose syncedAt is missing or unreadable so cursor-based pulls return them. */
+function backfillSyncedAt(records, syncedAt) {
+  const stamped = [];
+  Object.keys(records).forEach(function (id) {
+    const stored = records[id].syncedAt;
+    if (stored && toIso(Date.parse(stored)) === stored) return;
+    records[id] = Object.assign({}, records[id], { syncedAt: syncedAt });
+    stamped.push(id);
+  });
+  return stamped;
+}
+
+function withoutSyncedAt(record) {
+  const set = Object.assign({}, record);
+  delete set.syncedAt;
+  return set;
 }
 
 function isValidSet(set) {
@@ -107,10 +156,15 @@ function isValidSet(set) {
 /**
  * Apply sync operations to `records` (map id -> set-like object with `syncedAt`), in place.
  * Last write wins on `updatedAt`; an equal timestamp is a no-op so retries are idempotent.
- * A delete for an id the sheet has never seen is skipped (nothing to propagate).
+ * - A row whose stored `updatedAt` is unreadable counts as older than anything.
+ * - When the sheet already holds a newer version, the op is skipped and that version is returned
+ *   in `current`, so the device that sent the stale change converges on what the sheet has.
+ * - A delete for an id the sheet has never seen is stored as a tombstone row (from `op.set`), so
+ *   devices that received the set through another path still learn about the delete.
  */
 function applyOps(records, ops, syncedAt) {
   const changed = {};
+  const current = {};
   let applied = 0;
   let skipped = 0;
   ops.forEach(function (op) {
@@ -119,24 +173,35 @@ function applyOps(records, ops, syncedAt) {
       skipped += 1;
       return;
     }
-    const current = records[incoming.id];
-    if (current && !(incoming.updatedAt > current.updatedAt)) {
+    const stored = records[incoming.id];
+    const storedAt = stored && isFinite(stored.updatedAt) ? stored.updatedAt : -Infinity;
+    if (stored && !(incoming.updatedAt > storedAt)) {
+      if (incoming.updatedAt < storedAt) current[incoming.id] = true;
       skipped += 1;
       return;
     }
     if (op.op === 'delete') {
-      if (!current) {
+      const base = stored || (isValidSet(op.set) && op.set.id === incoming.id ? op.set : null);
+      if (!base) {
         skipped += 1;
         return;
       }
-      records[incoming.id] = Object.assign({}, current, { deleted: true, updatedAt: incoming.updatedAt, syncedAt: syncedAt });
+      records[incoming.id] = Object.assign({}, base, { deleted: true, updatedAt: incoming.updatedAt, syncedAt: syncedAt });
     } else {
       records[incoming.id] = Object.assign({}, incoming, { deleted: incoming.deleted === true, syncedAt: syncedAt });
     }
     changed[incoming.id] = true;
+    delete current[incoming.id];
     applied += 1;
   });
-  return { changedIds: Object.keys(changed), applied: applied, skipped: skipped };
+  return {
+    changedIds: Object.keys(changed),
+    applied: applied,
+    skipped: skipped,
+    current: Object.keys(current).map(function (id) {
+      return withoutSyncedAt(records[id]);
+    }),
+  };
 }
 
 /** Sets written after `since` (all when empty) plus the cursor to send on the next pull. */
@@ -148,9 +213,7 @@ function selectSince(records, since) {
     const syncedAt = record.syncedAt || '';
     if (syncedAt > cursor) cursor = syncedAt;
     if (since && !(syncedAt > since)) return;
-    const set = Object.assign({}, record);
-    delete set.syncedAt;
-    sets.push(set);
+    sets.push(withoutSyncedAt(record));
   });
   return { sets: sets, cursor: cursor || null };
 }
@@ -267,31 +330,55 @@ function readTable(create) {
   return table;
 }
 
-/** Rewrites changed rows in place and appends new ones in a single block. */
+/**
+ * Rewrites changed rows in place (one write per run of adjacent rows) and appends new ones in a
+ * single block. Callers hold the script lock, so readers never see a partially written batch.
+ */
 function writeChanges(table, changedIds) {
   const sheet = table.sheet;
   const fresh = [];
+  const existing = {};
   changedIds.forEach(function (id) {
     const rowNumber = table.rowNumbers[id];
-    if (rowNumber) {
-      const row = recordToRow(table.records[id], table.col, table.width, table.rows[id]);
-      sheet.getRange(rowNumber, 1, 1, table.width).setValues([row]);
-    } else {
-      fresh.push(recordToRow(table.records[id], table.col, table.width, null));
-    }
+    if (rowNumber) existing[rowNumber] = recordToRow(table.records[id], table.col, table.width, table.rows[id]);
+    else fresh.push(recordToRow(table.records[id], table.col, table.width, null));
   });
-  if (!fresh.length) return;
   const start = sheet.getLastRow() + 1;
   const shortBy = start + fresh.length - 1 - sheet.getMaxRows();
   if (shortBy > 0) sheet.insertRowsAfter(sheet.getMaxRows(), shortBy);
-  const formatRow = [];
-  for (let i = 0; i < table.width; i += 1) formatRow.push('General');
-  TEXT_COLUMNS.forEach(function (name) {
-    if (table.col[name] !== undefined) formatRow[table.col[name]] = '@';
+  formatTextColumns(sheet, table);
+  contiguousRuns(Object.keys(existing).map(Number)).forEach(function (run) {
+    const rows = [];
+    for (let i = 0; i < run.count; i += 1) rows.push(existing[run.start + i]);
+    sheet.getRange(run.start, 1, rows.length, table.width).setValues(rows);
   });
-  const range = sheet.getRange(start, 1, fresh.length, table.width);
-  range.setNumberFormats(fresh.map(function () {
-    return formatRow;
-  }));
-  range.setValues(fresh);
+  if (fresh.length) sheet.getRange(start, 1, fresh.length, table.width).setValues(fresh);
+}
+
+/** Row numbers -> ascending runs of adjacent rows: [3, 4, 9] -> [{start: 3, count: 2}, {start: 9, count: 1}]. */
+function contiguousRuns(rowNumbers) {
+  const runs = [];
+  rowNumbers
+    .slice()
+    .sort(function (a, b) {
+      return a - b;
+    })
+    .forEach(function (n) {
+      const last = runs[runs.length - 1];
+      if (last && n === last.start + last.count) last.count += 1;
+      else runs.push({ start: n, count: 1 });
+    });
+  return runs;
+}
+
+/**
+ * Formats the text columns as plain text for every data row, before values are written, so
+ * neither appended nor rewritten cells are reinterpreted (dates, ids, notes starting with "=").
+ */
+function formatTextColumns(sheet, table) {
+  const dataRows = sheet.getMaxRows() - 1;
+  if (dataRows < 1) return;
+  TEXT_COLUMNS.forEach(function (name) {
+    if (table.col[name] !== undefined) sheet.getRange(2, table.col[name] + 1, dataRows, 1).setNumberFormat('@');
+  });
 }
