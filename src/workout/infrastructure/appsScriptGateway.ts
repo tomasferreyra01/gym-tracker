@@ -1,4 +1,4 @@
-import type { PullResult, SyncConfig, SyncGateway, SyncOp } from '../application/ports';
+import type { PullResult, PushResult, SyncConfig, SyncGateway, SyncOp } from '../application/ports';
 import { DAY_KEYS, type DayKey, type SetEntry, type Side, type Unit } from '../domain/types';
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
@@ -35,6 +35,12 @@ export function parseRemoteSet(raw: unknown): SetEntry | null {
   };
 }
 
+function parseSets(raw: unknown): { sets: SetEntry[]; dropped: number } {
+  const rows = Array.isArray(raw) ? raw : [];
+  const sets = rows.map(parseRemoteSet).filter((s): s is SetEntry => s !== null);
+  return { sets, dropped: rows.length - sets.length };
+}
+
 function endpoint(config: SyncConfig, params: Record<string, string>): string {
   let url: URL;
   try {
@@ -52,10 +58,12 @@ function endpoint(config: SyncConfig, params: Record<string, string>): string {
  * - POST uses `text/plain` so the browser sends no CORS preflight (Apps Script cannot answer one).
  * - Apps Script answers through a redirect to googleusercontent.com, so redirects are followed.
  * - Apps Script always replies HTTP 200; success is the `ok: true` field of the JSON body.
+ * - The timeout is above the server's worst case (it may wait 25 s for its lock before working),
+ *   so a slow but successful request is not reported as failed and then repeated.
  */
 export function createAppsScriptGateway(
   fetchFn: FetchFn = (input, init) => fetch(input, init),
-  timeoutMs = 30_000,
+  timeoutMs = 60_000,
 ): SyncGateway {
   async function call(url: string, init: RequestInit): Promise<Record<string, unknown>> {
     const controller = new AbortController();
@@ -85,18 +93,17 @@ export function createAppsScriptGateway(
   }
 
   return {
-    async push(config: SyncConfig, ops: SyncOp[]): Promise<void> {
-      await call(endpoint(config, {}), {
+    async push(config: SyncConfig, ops: SyncOp[]): Promise<PushResult> {
+      const body = await call(endpoint(config, {}), {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ token: config.token, ops }),
       });
+      return { current: parseSets(body.current).sets };
     },
     async pull(config: SyncConfig, since?: string): Promise<PullResult> {
       const body = await call(endpoint(config, { token: config.token, ...(since ? { since } : {}) }), { method: 'GET' });
-      const rows = Array.isArray(body.sets) ? body.sets : [];
-      const sets = rows.map(parseRemoteSet).filter((s): s is SetEntry => s !== null);
-      return { sets, ...(typeof body.cursor === 'string' && body.cursor ? { cursor: body.cursor } : {}) };
+      return { ...parseSets(body.sets), ...(typeof body.cursor === 'string' && body.cursor ? { cursor: body.cursor } : {}) };
     },
     async ping(config: SyncConfig): Promise<void> {
       await call(endpoint(config, { token: config.token, ping: '1' }), { method: 'GET' });

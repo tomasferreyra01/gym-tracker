@@ -15,7 +15,9 @@ export interface SyncStatus {
   pending: number;
   lastSyncAt?: number;
   lastError?: string;
-  /** bumped whenever a pull changed local data, so screens know to reload */
+  /** invalid rows found in the Sheet and skipped (hand-edited rows); 0 when none */
+  ignoredRows: number;
+  /** bumped whenever sync changed local data, so screens know to reload */
   dataVersion: number;
 }
 
@@ -43,6 +45,8 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * - Outbox entries are acknowledged only after the gateway confirmed the batch, so a failure
  *   never loses data: it just stays queued.
  * - Runs never overlap; a request made while one is running triggers exactly one follow-up run.
+ * - Runs and configuration changes go through one queue, so a run always works with a single
+ *   consistent configuration and can never write the old remote's cursor into a new one.
  */
 export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: Partial<SyncDeps> = {}) {
   const now = deps.now ?? Date.now;
@@ -53,18 +57,34 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
       const t = setTimeout(fn, ms);
       return () => clearTimeout(t);
     });
-  const batchSize = deps.batchSize ?? 100;
+  const batchSize = deps.batchSize ?? 50;
   const debounceMs = deps.debounceMs ?? 1500;
   const retryBaseMs = deps.retryBaseMs ?? 15_000;
   const retryMaxMs = deps.retryMaxMs ?? 5 * 60_000;
 
-  let status: SyncStatus = { phase: 'disabled', pending: 0, dataVersion: 0 };
+  let status: SyncStatus = { phase: 'disabled', pending: 0, ignoredRows: 0, dataVersion: 0 };
   const listeners = new Set<() => void>();
   let running: Promise<SyncStatus> | null = null;
   let rerun = false;
   let failures = 0;
   let cancelDebounce: (() => void) | null = null;
   let cancelRetry: (() => void) | null = null;
+  /** configuration changes waiting for the queue; a running sync stops looping to let them in */
+  let reconfiguring = 0;
+  let queue: Promise<unknown> = Promise.resolve();
+
+  /** Runs `work` after everything queued before it has finished (successfully or not). */
+  function exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const result = queue.then(work, work);
+    queue = result.catch(() => undefined);
+    return result;
+  }
+
+  function cancelTimers() {
+    cancelDebounce?.();
+    cancelRetry?.();
+    cancelDebounce = cancelRetry = null;
+  }
 
   function setStatus(patch: Partial<SyncStatus>) {
     status = { ...status, ...patch };
@@ -83,7 +103,7 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
       // Always send the current stored record: the outbox only says "this id changed".
       const set = await ports.sets.get(id);
       if (!set) continue;
-      ops.push(set.deleted ? { op: 'delete', id: set.id, updatedAt: set.updatedAt } : { op: 'upsert', set });
+      ops.push(set.deleted ? { op: 'delete', id: set.id, updatedAt: set.updatedAt, set } : { op: 'upsert', set });
     }
     return ops;
   }
@@ -93,7 +113,13 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
       const batch = (await ports.outbox.listPending()).slice(0, batchSize);
       if (!batch.length) return;
       const ops = await nextBatchOps(batch.map((e) => e.id));
-      if (ops.length) await gateway.push(config, ops); // throws -> nothing acknowledged
+      if (ops.length) {
+        const result = await gateway.push(config, ops); // throws -> nothing acknowledged
+        // The remote discarded our change for these because it holds a newer version: take it.
+        if (result.current.length && (await ports.sets.applyRemote(result.current)) > 0) {
+          setStatus({ dataVersion: status.dataVersion + 1 });
+        }
+      }
       // Entries re-queued while the request was in flight are kept by acknowledge().
       await ports.outbox.acknowledge(batch);
       setStatus({ pending: await ports.outbox.count() });
@@ -103,9 +129,13 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
   async function pull(state: SyncState): Promise<void> {
     const result = await gateway.pull(state, state.cursor);
     const applied = result.sets.length ? await ports.sets.applyRemote(result.sets) : 0;
+    // A full pull (no cursor) recounts the invalid rows; an incremental one only sees new ones.
+    const ignoredRows = (state.cursor ? (state.ignoredRows ?? 0) : 0) + result.dropped;
     // The cursor moves only after the records are stored locally.
-    if (result.cursor && result.cursor !== state.cursor) await patchState({ cursor: result.cursor });
-    if (applied > 0) setStatus({ dataVersion: status.dataVersion + 1 });
+    if ((result.cursor && result.cursor !== state.cursor) || ignoredRows !== (state.ignoredRows ?? 0)) {
+      await patchState({ cursor: result.cursor ?? state.cursor, ignoredRows });
+    }
+    setStatus({ ignoredRows, ...(applied > 0 ? { dataVersion: status.dataVersion + 1 } : {}) });
   }
 
   function scheduleRetry() {
@@ -154,21 +184,19 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
       rerun = true;
       return running;
     }
-    cancelDebounce?.();
-    cancelDebounce = null;
-    cancelRetry?.();
-    cancelRetry = null;
-    running = (async () => {
+    cancelTimers();
+    const run = exclusive(async () => {
       let again: boolean;
       do {
         rerun = false;
-        again = (await runOnce()) && rerun;
+        again = (await runOnce()) && rerun && reconfiguring === 0;
       } while (again);
       return status;
-    })().finally(() => {
-      running = null;
+    }).finally(() => {
+      if (running === run) running = null;
     });
-    return running;
+    running = run;
+    return run;
   }
 
   /** Debounced sync, used after local writes so a burst of sets becomes one request. */
@@ -197,15 +225,12 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
         pending: await ports.outbox.count(),
         lastSyncAt: state.lastSyncAt,
         lastError: state.lastError,
+        ignoredRows: state.ignoredRows ?? 0,
       });
       return syncNow();
     },
     /** Cancel timers (app teardown). */
-    stop() {
-      cancelDebounce?.();
-      cancelRetry?.();
-      cancelDebounce = cancelRetry = null;
-    },
+    stop: cancelTimers,
 
     syncNow,
     requestSync,
@@ -222,23 +247,28 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
     /**
      * Store URL + token. Pointing at a different URL means a different Sheet: the pull cursor is
      * reset and every local set is queued again so the new Sheet receives the full history.
+     * Waits for a sync in progress and runs before any sync requested after this call.
      */
-    async saveConfig(config: SyncConfig): Promise<void> {
-      if (running) await running;
+    saveConfig(config: SyncConfig): Promise<void> {
       const next: SyncConfig = { url: config.url.trim(), token: config.token.trim() };
-      const prev = await ports.syncState.load();
-      if (prev.url !== next.url) {
-        await ports.syncState.save({ ...next });
-        await ports.sets.requeueAll();
-      } else {
-        await ports.syncState.save({ ...prev, ...next, lastError: undefined });
-      }
-      failures = 0;
-      setStatus({
-        phase: isConfigured(next) ? 'idle' : 'disabled',
-        pending: await ports.outbox.count(),
-        lastError: undefined,
-        ...(prev.url !== next.url ? { lastSyncAt: undefined } : {}),
+      reconfiguring += 1;
+      cancelTimers();
+      return exclusive(async () => {
+        try {
+          const prev = await ports.syncState.load();
+          const newRemote = prev.url !== next.url;
+          if (newRemote) await ports.syncState.switchRemote(next);
+          else await ports.syncState.save({ ...prev, ...next, lastError: undefined });
+          failures = 0;
+          setStatus({
+            phase: isConfigured(next) ? 'idle' : 'disabled',
+            pending: await ports.outbox.count(),
+            lastError: undefined,
+            ...(newRemote ? { lastSyncAt: undefined, ignoredRows: 0 } : {}),
+          });
+        } finally {
+          reconfiguring -= 1;
+        }
       });
     },
     /** Checks URL + token against the remote without touching local data. */

@@ -35,10 +35,17 @@ describe('apps script gateway', () => {
   it('posts ops as text/plain with the token in the body and follows redirects', async () => {
     const { calls, fetchFn } = fakeFetch({ body: '{"ok":true,"applied":1,"skipped":0}' });
     const set = makeSet({ id: 'a' });
-    await createAppsScriptGateway(fetchFn).push(CONFIG, [{ op: 'upsert', set }]);
+    expect(await createAppsScriptGateway(fetchFn).push(CONFIG, [{ op: 'upsert', set }])).toEqual({ current: [] });
     expect(calls[0].url).toBe(CONFIG.url);
     expect(calls[0].init).toMatchObject({ method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' } });
     expect(JSON.parse(calls[0].init!.body as string)).toEqual({ token: 's3cret', ops: [{ op: 'upsert', set }] });
+  });
+
+  it('returns the newer remote versions the server answered with for stale changes', async () => {
+    const newer = makeSet({ id: 'a', weight: 140, updatedAt: 9000 });
+    const { fetchFn } = fakeFetch({ body: JSON.stringify({ ok: true, applied: 0, skipped: 1, current: [newer, { id: 'broken' }] }) });
+    const stale = makeSet({ id: 'a', updatedAt: 10 });
+    expect(await createAppsScriptGateway(fetchFn).push(CONFIG, [{ op: 'upsert', set: stale }])).toEqual({ current: [newer] });
   });
 
   it('pulls with token and cursor in the query and drops invalid rows', async () => {
@@ -48,7 +55,7 @@ describe('apps script gateway', () => {
     const url = new URL(calls[0].url);
     expect(url.searchParams.get('token')).toBe('s3cret');
     expect(url.searchParams.get('since')).toBe('2026-01-01T00:00:00.000Z');
-    expect(result).toEqual({ sets: [set], cursor: '2026-01-05T10:00:00.000Z' });
+    expect(result).toEqual({ sets: [set], cursor: '2026-01-05T10:00:00.000Z', dropped: 1 });
   });
 
   it('rejects anything that is not an explicit ok', async () => {

@@ -109,15 +109,14 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
     previousSession,
     getDaySets: (date: string) => ports.sets.listByDate(date),
 
-    async logSet(input: LogSetInput): Promise<SetEntry> {
-      const existing = (await exerciseSetsOn(input.date, input.exercise)).filter((s) => s.side === input.side);
+    logSet(input: LogSetInput): Promise<SetEntry> {
       const ts = now();
-      const set: SetEntry = {
+      // The set number is assigned by the repository inside the write transaction.
+      return ports.sets.append({
         id: newId(),
         date: input.date,
         dayKey: input.dayKey,
         exercise: input.exercise,
-        setNumber: existing.reduce((m, s) => Math.max(m, s.setNumber), 0) + 1,
         side: input.side,
         weight: input.weight,
         unit: input.unit,
@@ -126,18 +125,15 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
         ...(input.note ? { note: input.note } : {}),
         createdAt: ts,
         updatedAt: ts,
-      };
-      await ports.sets.save(set);
-      return set;
+      });
     },
-    async updateSet(id: string, patch: SetPatch): Promise<SetEntry | undefined> {
-      const cur = await ports.sets.get(id);
-      if (!cur || cur.deleted) return undefined;
-      const next: SetEntry = { ...cur, ...patch, updatedAt: now() };
-      if (next.rir === undefined) delete next.rir;
-      if (!next.note) delete next.note;
-      await ports.sets.save(next);
-      return next;
+    updateSet(id: string, patch: SetPatch): Promise<SetEntry | undefined> {
+      return ports.sets.update(id, now(), (cur) => {
+        const next: SetEntry = { ...cur, ...patch };
+        if (next.rir === undefined) delete next.rir;
+        if (!next.note) delete next.note;
+        return next;
+      });
     },
     deleteSet: (id: string) => ports.sets.softDelete(id, now()),
 

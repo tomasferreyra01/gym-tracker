@@ -9,21 +9,29 @@ import { createSyncService, type SyncService } from './syncService';
 
 const CONFIG: SyncConfig = { url: 'https://script.example/exec', token: 'secret' };
 
-/** In-memory stand-in for the Sheet: last-write-wins by updatedAt, cursor = number of writes. */
+/**
+ * In-memory stand-in for the Sheet: last-write-wins by updatedAt, cursor = number of writes. Like
+ * the real script, a push answers with the stored version of every set it refused as stale.
+ */
 function createFakeGateway() {
   const remote = new Map<string, SetEntry & { seq: number }>();
   let seq = 0;
   const gateway = {
     pushes: [] as SyncOp[][],
     pulls: [] as (string | undefined)[],
+    /** URL each request was sent to, in order */
+    urls: [] as string[],
     failNext: null as string | null,
+    /** invalid rows the next pull reports as dropped */
+    dropNext: 0,
     /** runs while a push request is "in flight" */
     duringPush: null as (() => Promise<void>) | null,
     remote,
     put(set: SetEntry) {
       remote.set(set.id, { ...set, seq: ++seq });
     },
-    async push(_config: SyncConfig, ops: SyncOp[]) {
+    async push(config: SyncConfig, ops: SyncOp[]) {
+      gateway.urls.push(config.url);
       gateway.pushes.push(ops);
       const hook = gateway.duringPush;
       gateway.duringPush = null;
@@ -33,15 +41,21 @@ function createFakeGateway() {
         gateway.failNext = null;
         throw new Error(message);
       }
+      const current: SetEntry[] = [];
       for (const op of ops) {
-        const cur = remote.get(op.op === 'upsert' ? op.set.id : op.id);
+        const cur = remote.get(op.set.id);
         const updatedAt = op.op === 'upsert' ? op.set.updatedAt : op.updatedAt;
-        if (cur && cur.updatedAt >= updatedAt) continue;
-        if (op.op === 'upsert') remote.set(op.set.id, { ...op.set, seq: ++seq });
-        else if (cur) remote.set(op.id, { ...cur, deleted: true, updatedAt, seq: ++seq });
+        if (cur && cur.updatedAt >= updatedAt) {
+          const { seq: _seq, ...stored } = cur;
+          if (cur.updatedAt > updatedAt) current.push(stored);
+          continue;
+        }
+        remote.set(op.set.id, { ...(cur ?? op.set), ...(op.op === 'upsert' ? op.set : { deleted: true, updatedAt }), seq: ++seq });
       }
+      return { current };
     },
-    async pull(_config: SyncConfig, since?: string): Promise<PullResult> {
+    async pull(config: SyncConfig, since?: string): Promise<PullResult> {
+      gateway.urls.push(config.url);
       gateway.pulls.push(since);
       if (gateway.failNext) {
         const message = gateway.failNext;
@@ -50,7 +64,9 @@ function createFakeGateway() {
       }
       const after = since ? Number(since) : 0;
       const sets = [...remote.values()].filter((r) => r.seq > after).map(({ seq: _seq, ...set }) => set);
-      return { sets, cursor: String(seq) };
+      const dropped = gateway.dropNext;
+      gateway.dropNext = 0;
+      return { sets, cursor: String(seq), dropped };
     },
     async ping(config: SyncConfig) {
       if (config.token !== CONFIG.token) throw new Error('Wrong token');
@@ -72,7 +88,7 @@ beforeEach(async () => {
   clock = 1000;
   online = true;
   timers = [];
-  ports = createIdbPorts(await openGymDb(`sync-test-${dbN}`), () => ++clock);
+  ports = createIdbPorts(await openGymDb(`sync-test-${dbN}`));
   gateway = createFakeGateway();
   sync = createSyncService(ports, gateway, {
     now: () => clock,
@@ -102,14 +118,35 @@ describe('push', () => {
     expect(status.lastError).toBeUndefined();
   });
 
-  it('sends deletes as tombstones carrying only id + updatedAt', async () => {
-    await ports.sets.save(makeSet({ id: 'a', updatedAt: 10 }));
+  it('sends deletes as tombstones that carry the full record', async () => {
+    const set = makeSet({ id: 'a', updatedAt: 10 });
+    await ports.sets.save(set);
     await sync.syncNow();
     await ports.sets.softDelete('a', 50);
     await sync.syncNow();
-    expect(gateway.pushes.at(-1)).toEqual([{ op: 'delete', id: 'a', updatedAt: 50 }]);
+    expect(gateway.pushes.at(-1)).toEqual([{ op: 'delete', id: 'a', updatedAt: 50, set: { ...set, deleted: true, updatedAt: 50 } }]);
     expect(gateway.remote.get('a')).toMatchObject({ deleted: true, updatedAt: 50 });
     expect(await ports.outbox.count()).toBe(0);
+  });
+
+  it('adopts the remote version when the remote refused a change as stale, so both sides converge', async () => {
+    // Another device (clock ahead) already wrote a newer version this device has not pulled yet.
+    await ports.sets.save(makeSet({ id: 'a', weight: 100, updatedAt: 10 }));
+    gateway.put(makeSet({ id: 'a', weight: 140, updatedAt: 9000 }));
+    gateway.put(makeSet({ id: 'b', updatedAt: 9000, deleted: true }));
+    await ports.sets.save(makeSet({ id: 'b', weight: 50, updatedAt: 20 }));
+    const before = sync.getStatus().dataVersion;
+    gateway.failNext = null;
+    // Make the pull a no-op so only the push response can explain the outcome.
+    const pull = gateway.pull;
+    gateway.pull = async () => ({ sets: [], dropped: 0 });
+    await sync.syncNow();
+    gateway.pull = pull;
+
+    expect((await ports.sets.get('a'))!.weight).toBe(140);
+    expect((await ports.sets.get('b'))!.deleted).toBe(true);
+    expect(await ports.outbox.count()).toBe(0);
+    expect(sync.getStatus().dataVersion).toBeGreaterThan(before);
   });
 
   it('keeps the outbox and reports the error when the push fails, then recovers', async () => {
@@ -173,6 +210,17 @@ describe('pull', () => {
     expect(await ports.sets.listAll()).toHaveLength(2);
   });
 
+  it('reports rows the Sheet returned but that are not valid sets, and recounts them on a full pull', async () => {
+    gateway.dropNext = 2;
+    expect((await sync.syncNow()).ignoredRows).toBe(2);
+    gateway.dropNext = 1;
+    expect((await sync.syncNow()).ignoredRows).toBe(3);
+    expect((await ports.syncState.load()).ignoredRows).toBe(3);
+    expect((await createSyncService(ports, gateway).start()).ignoredRows).toBe(3);
+    await sync.saveConfig({ url: 'https://script.example/other/exec', token: 'secret' });
+    expect(sync.getStatus().ignoredRows).toBe(0);
+  });
+
   it('does not advance the cursor when the pull fails', async () => {
     gateway.put(makeSet({ id: 'r1' }));
     await sync.syncNow();
@@ -233,14 +281,33 @@ describe('scheduling and configuration', () => {
 
     await sync.saveConfig({ url: 'https://script.example/other/exec', token: 'secret' });
     expect((await ports.syncState.load()).cursor).toBeUndefined();
-    expect((await ports.outbox.listPending()).map((e) => [e.id, e.op]).sort()).toEqual([
-      ['a', 'upsert'],
-      ['b', 'delete'],
-    ]);
+    expect((await ports.outbox.listPending()).map((e) => e.id).sort()).toEqual(['a', 'b']);
+    expect(await ports.syncState.load()).toEqual({ url: 'https://script.example/other/exec', token: 'secret' });
     // Same URL, new token: nothing is re-queued.
     await sync.syncNow();
     await sync.saveConfig({ url: 'https://script.example/other/exec', token: 'secret' });
     expect(await ports.outbox.count()).toBe(0);
+  });
+
+  it('never lets a sync that races saveConfig leak the old URL or cursor into the new configuration', async () => {
+    const OTHER = 'https://script.example/other/exec';
+    await ports.sets.save(makeSet({ id: 'a' }));
+    gateway.put(makeSet({ id: 'r1' }));
+    await sync.syncNow();
+    expect((await ports.syncState.load()).cursor).toBe('2');
+    gateway.urls.length = 0;
+
+    // The user saves a new URL and a timer/focus sync fires in the same tick.
+    const saving = sync.saveConfig({ url: OTHER, token: 'secret' });
+    const racing = sync.syncNow();
+    await Promise.all([saving, racing]);
+    await sync.syncNow();
+
+    expect(gateway.urls.every((u) => u === OTHER)).toBe(true);
+    expect((await ports.syncState.load()).url).toBe(OTHER);
+    // The new Sheet received the full history: both local sets were pushed to it, pulled from scratch.
+    expect(gateway.pushes.flat().map((op) => (op.op === 'upsert' ? op.set.id : op.id)).sort()).toEqual(['a', 'a', 'r1']);
+    expect(gateway.pulls.at(-2)).toBeUndefined();
   });
 
   it('restores persisted status on start and tests the connection without syncing', async () => {
