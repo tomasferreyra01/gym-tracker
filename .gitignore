@@ -3,3 +3,10 @@ dist
 dev-dist
 *.local
 .DS_Store
+
+# Personal data and secrets never belong in the repository
+*.xlsx
+*.xls
+*.csv
+.env
+.env.*
