@@ -28,3 +28,18 @@ export function parseNum(text: string): number | undefined {
   const clean = text.trim();
   return PLAIN_NUMBER.test(clean) ? Number(clean.replace(',', '.')) : undefined;
 }
+
+/** Training volume in kg, in tonnes from 1000 kg on ("850 kg", "4.2 t"). */
+export function fmtVolume(kg: number): { value: string; unit: 'kg' | 't' } {
+  return kg >= 1000 ? { value: (kg / 1000).toFixed(1), unit: 't' } : { value: String(Math.round(kg)), unit: 'kg' };
+}
+
+/** A whole-number percentage without its sign ("12%"); the direction is shown by an icon. */
+export const fmtPercent = (fraction: number) => `${Math.round(Math.abs(fraction) * 100)}%`;
+
+/** A finished session's length in words: "48 min", "1 h 5 min". */
+export function fmtDuration(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  const h = Math.floor(minutes / 60);
+  return h > 0 ? `${h} h ${minutes % 60} min` : `${minutes} min`;
+}

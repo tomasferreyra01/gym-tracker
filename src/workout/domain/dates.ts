@@ -24,3 +24,10 @@ const BY_JS_DAY: Record<number, DayKey> = { 1: 'mon', 2: 'tue', 3: 'wed', 4: 'th
 export function dayKeyFor(d: Date = new Date()): DayKey {
   return BY_JS_DAY[d.getDay()] ?? 'mon';
 }
+
+/** The local date `days` after (or, negative, before) a YYYY-MM-DD date. */
+export function addDays(date: string, days: number): string {
+  const d = fromLocalDate(date);
+  d.setDate(d.getDate() + days);
+  return toLocalDate(d);
+}

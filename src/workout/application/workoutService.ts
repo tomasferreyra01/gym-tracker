@@ -7,6 +7,7 @@ import {
   type SessionPlan,
 } from '../domain/templates';
 import type { DayKey, DayTemplate, ExercisePrefs, Side, SetEntry, Unit } from '../domain/types';
+import { buildDashboard, type Dashboard } from '../domain/dashboard';
 import { bySetOrder } from '../domain/sets';
 import { prSetIds } from '../domain/stats';
 import { convertRounded, normalizeName } from '../domain/units';
@@ -109,6 +110,15 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
     getDaySets: (date: string) => ports.sets.listByDate(date),
     /** Ids of the sets that were a personal record when logged (see `prSetIds`). */
     getRecordSetIds: async (): Promise<Set<string>> => prSetIds(await ports.sets.listAll()),
+    /**
+     * What the Log tab shows about today for the given exercises: summary, one card per exercise
+     * and the ids of the sets that were a personal record when logged (see `prSetIds`).
+     */
+    async getDashboard(date: string, dayKey: DayKey, exercises: string[]): Promise<Dashboard & { prIds: Set<string> }> {
+      const sets = await ports.sets.listAll();
+      const prIds = prSetIds(sets);
+      return { ...buildDashboard({ sets, exercises, date, dayKey, prIds }), prIds };
+    },
 
     logSet(input: LogSetInput): Promise<SetEntry> {
       const ts = now();

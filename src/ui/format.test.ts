@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtNum, fmtSet, parseNum } from './format';
+import { fmtDuration, fmtNum, fmtPercent, fmtSet, fmtVolume, parseNum } from './format';
 
 describe('format helpers', () => {
   it('formats numbers without float noise', () => {
@@ -21,5 +21,23 @@ describe('format helpers', () => {
   });
   it('refuses exponents, hex, signs and words that Number() would accept', () => {
     for (const text of ['1e9', '0x10', 'Infinity', '-5', '+5', '1,000.5', '0b11']) expect(parseNum(text)).toBeUndefined();
+  });
+});
+
+describe('dashboard formats', () => {
+  it('shows volume in kg and switches to tonnes from 1000 kg', () => {
+    expect(fmtVolume(0)).toEqual({ value: '0', unit: 'kg' });
+    expect(fmtVolume(999.4)).toEqual({ value: '999', unit: 'kg' });
+    expect(fmtVolume(1000)).toEqual({ value: '1.0', unit: 't' });
+    expect(fmtVolume(4234)).toEqual({ value: '4.2', unit: 't' });
+  });
+  it('shows a percentage without its sign', () => {
+    expect(fmtPercent(0.124)).toBe('12%');
+    expect(fmtPercent(-0.5)).toBe('50%');
+  });
+  it('words a session length', () => {
+    expect(fmtDuration(20_000)).toBe('1 min');
+    expect(fmtDuration(48 * 60_000)).toBe('48 min');
+    expect(fmtDuration(65 * 60_000)).toBe('1 h 5 min');
   });
 });
