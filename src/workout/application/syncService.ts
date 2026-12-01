@@ -1,4 +1,5 @@
-import type { Ports, SyncConfig, SyncGateway, SyncOp, SyncState } from './ports';
+import { SyncError, type Ports, type SyncConfig, type SyncGateway, type SyncOp, type SyncState } from './ports';
+import { syncUrlProblem } from './syncUrl';
 
 export type SyncPhase =
   /** no URL/token configured yet */
@@ -15,6 +16,15 @@ export interface SyncStatus {
   pending: number;
   lastSyncAt?: number;
   lastError?: string;
+  /**
+   * The last error cannot be fixed by retrying (wrong token, unusable URL, outdated script):
+   * automatic syncs are paused until the settings are saved again or the user syncs by hand.
+   */
+  stopped: boolean;
+  /** sets the Sheet refused as invalid; they stay on this device only */
+  rejectedSets: number;
+  /** offending field of one of them, as a hint */
+  rejectedReason?: string;
   /** invalid rows found in the Sheet and skipped (hand-edited rows); 0 when none */
   ignoredRows: number;
   /** bumped whenever sync changed local data, so screens know to reload */
@@ -62,13 +72,15 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
   const retryBaseMs = deps.retryBaseMs ?? 15_000;
   const retryMaxMs = deps.retryMaxMs ?? 5 * 60_000;
 
-  let status: SyncStatus = { phase: 'disabled', pending: 0, ignoredRows: 0, dataVersion: 0 };
+  let status: SyncStatus = { phase: 'disabled', pending: 0, stopped: false, rejectedSets: 0, ignoredRows: 0, dataVersion: 0 };
   const listeners = new Set<() => void>();
   let running: Promise<SyncStatus> | null = null;
   let rerun = false;
   let failures = 0;
   let cancelDebounce: (() => void) | null = null;
   let cancelRetry: (() => void) | null = null;
+  /** set by a permanent error; see SyncStatus.stopped */
+  let stopped = false;
   /** configuration changes waiting for the queue; a running sync stops looping to let them in */
   let reconfiguring = 0;
   let queue: Promise<unknown> = Promise.resolve();
@@ -108,7 +120,13 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
     return ops;
   }
 
-  async function push(config: SyncConfig): Promise<void> {
+  function rejectedStatus(rejected: Record<string, string> | undefined): Pick<SyncStatus, 'rejectedSets' | 'rejectedReason'> {
+    const reasons = Object.values(rejected ?? {});
+    return { rejectedSets: reasons.length, rejectedReason: reasons[0] };
+  }
+
+  async function push(config: SyncState): Promise<void> {
+    let rejected = config.rejected ?? {};
     for (let round = 0; round < MAX_PUSH_ROUNDS; round += 1) {
       const batch = (await ports.outbox.listPending()).slice(0, batchSize);
       if (!batch.length) return;
@@ -118,6 +136,16 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
         // The remote discarded our change for these because it holds a newer version: take it.
         if (result.current.length && (await ports.sets.applyRemote(result.current)) > 0) {
           setStatus({ dataVersion: status.dataVersion + 1 });
+        }
+        // Refused as invalid: resending the same record cannot work, so it is acknowledged like
+        // the rest and remembered (until a later version of the set is accepted) to tell the user.
+        const next = { ...rejected };
+        for (const op of ops) delete next[op.set.id];
+        for (const r of result.rejected) next[r.id] = r.reason;
+        if (Object.keys(next).length || Object.keys(rejected).length) {
+          rejected = next;
+          await patchState({ rejected });
+          setStatus(rejectedStatus(rejected));
         }
       }
       // Entries re-queued while the request was in flight are kept by acknowledge().
@@ -143,7 +171,7 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
     const delay = Math.min(retryMaxMs, retryBaseMs * 2 ** (failures - 1));
     cancelRetry = schedule(() => {
       cancelRetry = null;
-      void syncNow();
+      void autoSync();
     }, delay);
   }
 
@@ -160,7 +188,7 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
         setStatus({ phase: 'offline', pending });
         return false;
       }
-      setStatus({ phase: 'syncing', pending });
+      setStatus({ phase: 'syncing', pending, stopped: false });
       await push(state);
       await pull(state);
       failures = 0;
@@ -171,15 +199,22 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
     } catch (e) {
       failures += 1;
       const lastError = messageOf(e);
+      // Retrying a request that cannot succeed only hammers the endpoint with a bad token.
+      stopped = e instanceof SyncError && e.permanent;
       await patchState({ lastError }).catch(() => undefined);
       const pending = await ports.outbox.count().catch(() => status.pending);
-      setStatus({ phase: 'error', pending, lastError });
-      scheduleRetry();
+      setStatus({ phase: 'error', pending, lastError, stopped });
+      if (!stopped) scheduleRetry();
       return false;
     }
   }
 
+  /**
+   * Sync now, as an explicit attempt (app start, "Sync now", settings saved): it also lifts the
+   * pause left by a permanent error.
+   */
   function syncNow(): Promise<SyncStatus> {
+    stopped = false;
     if (running) {
       rerun = true;
       return running;
@@ -199,12 +234,18 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
     return run;
   }
 
+  /** Sync triggered by the environment (timer, back online, app in foreground): a no-op while paused. */
+  function autoSync(): Promise<SyncStatus> {
+    return stopped ? Promise.resolve(status) : syncNow();
+  }
+
   /** Debounced sync, used after local writes so a burst of sets becomes one request. */
   function requestSync() {
     cancelDebounce?.();
+    if (stopped) return;
     cancelDebounce = schedule(() => {
       cancelDebounce = null;
-      void syncNow();
+      void autoSync();
     }, debounceMs);
   }
 
@@ -226,6 +267,7 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
         lastSyncAt: state.lastSyncAt,
         lastError: state.lastError,
         ignoredRows: state.ignoredRows ?? 0,
+        ...rejectedStatus(state.rejected),
       });
       return syncNow();
     },
@@ -233,6 +275,7 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
     stop: cancelTimers,
 
     syncNow,
+    autoSync,
     requestSync,
     /** Call after a local save/delete: refreshes the pending count and schedules a sync. */
     async notifyLocalChange() {
@@ -251,6 +294,8 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
      */
     saveConfig(config: SyncConfig): Promise<void> {
       const next: SyncConfig = { url: config.url.trim(), token: config.token.trim() };
+      const problem = next.url === '' ? null : syncUrlProblem(next.url);
+      if (problem) return Promise.reject(new SyncError(problem, true));
       reconfiguring += 1;
       cancelTimers();
       return exclusive(async () => {
@@ -260,11 +305,13 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
           if (newRemote) await ports.syncState.switchRemote(next);
           else await ports.syncState.save({ ...prev, ...next, lastError: undefined });
           failures = 0;
+          stopped = false;
           setStatus({
             phase: isConfigured(next) ? 'idle' : 'disabled',
             pending: await ports.outbox.count(),
             lastError: undefined,
-            ...(newRemote ? { lastSyncAt: undefined, ignoredRows: 0 } : {}),
+            stopped: false,
+            ...(newRemote ? { lastSyncAt: undefined, ignoredRows: 0, rejectedSets: 0, rejectedReason: undefined } : {}),
           });
         } finally {
           reconfiguring -= 1;

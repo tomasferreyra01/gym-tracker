@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeSet } from '../domain/testUtils';
+import { SyncError } from '../application/ports';
 import { createAppsScriptGateway, parseRemoteSet } from './appsScriptGateway';
 
 const CONFIG = { url: 'https://script.google.com/macros/s/abc/exec', token: 's3cret' };
@@ -31,42 +32,95 @@ describe('parseRemoteSet', () => {
   });
 });
 
+const reply = (payload: Record<string, unknown>) => JSON.stringify({ v: 2, ...payload });
+const sent = (call: { init?: RequestInit }) => JSON.parse(call.init!.body as string) as Record<string, unknown>;
+
 describe('apps script gateway', () => {
   it('posts ops as text/plain with the token in the body and follows redirects', async () => {
-    const { calls, fetchFn } = fakeFetch({ body: '{"ok":true,"applied":1,"skipped":0}' });
+    const { calls, fetchFn } = fakeFetch({ body: reply({ ok: true, applied: 1, skipped: 0, rejected: [], current: [] }) });
     const set = makeSet({ id: 'a' });
-    expect(await createAppsScriptGateway(fetchFn).push(CONFIG, [{ op: 'upsert', set }])).toEqual({ current: [] });
+    expect(await createAppsScriptGateway(fetchFn).push(CONFIG, [{ op: 'upsert', set }])).toEqual({ current: [], rejected: [] });
     expect(calls[0].url).toBe(CONFIG.url);
-    expect(calls[0].init).toMatchObject({ method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' } });
-    expect(JSON.parse(calls[0].init!.body as string)).toEqual({ token: 's3cret', ops: [{ op: 'upsert', set }] });
+    expect(calls[0].init).toMatchObject({
+      method: 'POST',
+      redirect: 'follow',
+      referrerPolicy: 'no-referrer',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    });
+    expect(sent(calls[0])).toEqual({ token: 's3cret', action: 'push', ops: [{ op: 'upsert', set }] });
   });
 
-  it('returns the newer remote versions the server answered with for stale changes', async () => {
+  it('returns the newer remote versions and the refused changes the server answered with', async () => {
     const newer = makeSet({ id: 'a', weight: 140, updatedAt: 9000 });
-    const { fetchFn } = fakeFetch({ body: JSON.stringify({ ok: true, applied: 0, skipped: 1, current: [newer, { id: 'broken' }] }) });
+    const body = reply({ ok: true, applied: 0, skipped: 1, current: [newer, { id: 'broken' }], rejected: [{ id: 'b', reason: 'weight' }, { nope: 1 }] });
     const stale = makeSet({ id: 'a', updatedAt: 10 });
-    expect(await createAppsScriptGateway(fetchFn).push(CONFIG, [{ op: 'upsert', set: stale }])).toEqual({ current: [newer] });
+    expect(await createAppsScriptGateway(fakeFetch({ body }).fetchFn).push(CONFIG, [{ op: 'upsert', set: stale }])).toEqual({
+      current: [newer],
+      rejected: [{ id: 'b', reason: 'weight' }],
+    });
   });
 
-  it('pulls with token and cursor in the query and drops invalid rows', async () => {
+  it('pulls and pings with POST: the token and the cursor never appear in the URL', async () => {
     const set = makeSet({ id: 'a' });
-    const { calls, fetchFn } = fakeFetch({ body: JSON.stringify({ ok: true, sets: [set, { id: 'broken' }], cursor: '2026-01-05T10:00:00.000Z' }) });
-    const result = await createAppsScriptGateway(fetchFn).pull(CONFIG, '2026-01-01T00:00:00.000Z');
-    const url = new URL(calls[0].url);
-    expect(url.searchParams.get('token')).toBe('s3cret');
-    expect(url.searchParams.get('since')).toBe('2026-01-01T00:00:00.000Z');
+    const { calls, fetchFn } = fakeFetch({ body: reply({ ok: true, sets: [set, { id: 'broken' }], cursor: '2026-01-05T10:00:00.000Z' }) });
+    const gateway = createAppsScriptGateway(fetchFn);
+    const result = await gateway.pull(CONFIG, '2026-01-01T00:00:00.000Z');
     expect(result).toEqual({ sets: [set], cursor: '2026-01-05T10:00:00.000Z', dropped: 1 });
+    await gateway.pull(CONFIG);
+    await gateway.ping(CONFIG);
+    expect(calls.map((c) => c.url)).toEqual([CONFIG.url, CONFIG.url, CONFIG.url]);
+    expect(calls.every((c) => c.init?.method === 'POST' && !c.url.includes('s3cret'))).toBe(true);
+    expect(calls.map(sent)).toEqual([
+      { token: 's3cret', action: 'pull', since: '2026-01-01T00:00:00.000Z' },
+      { token: 's3cret', action: 'pull' },
+      { token: 's3cret', action: 'ping' },
+    ]);
   });
 
   it('rejects anything that is not an explicit ok', async () => {
     const gw = (body: string, status?: number) => createAppsScriptGateway(fakeFetch({ body, status }).fetchFn);
-    await expect(gw('{"ok":false,"error":"unauthorized"}').ping(CONFIG)).rejects.toThrow('Wrong token');
-    await expect(gw('{"ok":false,"error":"SYNC_TOKEN script property is not set"}').push(CONFIG, [])).rejects.toThrow('SYNC_TOKEN');
+    await expect(gw(reply({ ok: false, error: 'unauthorized' })).ping(CONFIG)).rejects.toThrow('Wrong token');
+    await expect(gw(reply({ ok: false, error: 'SYNC_TOKEN script property is not set' })).push(CONFIG, [])).rejects.toThrow('SYNC_TOKEN');
     await expect(gw('<html>Sign in</html>').pull(CONFIG)).rejects.toThrow('Unexpected response');
     await expect(gw('{}', 500).push(CONFIG, [])).rejects.toThrow('HTTP 500');
-    await expect(gw('{"applied":1}').push(CONFIG, [])).rejects.toThrow('not confirmed');
+    await expect(gw(reply({ applied: 1 })).push(CONFIG, [])).rejects.toThrow('not confirmed');
     await expect(createAppsScriptGateway(async () => Promise.reject(new TypeError('Load failed'))).ping(CONFIG)).rejects.toThrow('Network error');
-    await expect(gw('{"ok":true}').ping({ url: 'not a url', token: 'x' })).rejects.toThrow('not a valid URL');
-    await expect(gw('{"ok":true}').ping({ url: 'http://insecure.example/exec', token: 'x' })).rejects.toThrow('https://');
+  });
+
+  it('refuses a script that speaks another protocol version instead of treating its answer as data', async () => {
+    // The previous Code.gs answers { ok: true, applied: 0 } to a POST it does not understand.
+    const old = createAppsScriptGateway(fakeFetch({ body: '{"ok":true,"applied":0,"skipped":0}' }).fetchFn);
+    await expect(old.pull(CONFIG)).rejects.toMatchObject({ permanent: true, message: expect.stringContaining('out of date') });
+    await expect(old.ping(CONFIG)).rejects.toThrow('out of date');
+    await expect(old.push(CONFIG, [])).rejects.toThrow('out of date');
+  });
+
+  it('never sends the token to a URL that is not https://script.google.com', async () => {
+    const { calls, fetchFn } = fakeFetch({ body: reply({ ok: true }) });
+    const gateway = createAppsScriptGateway(fetchFn);
+    for (const url of ['not a url', 'http://script.google.com/macros/s/abc/exec', 'https://script.google.com.evil.example/exec', 'https://evil.example/exec']) {
+      await expect(gateway.ping({ url, token: 'x' })).rejects.toMatchObject({ permanent: true });
+      await expect(gateway.push({ url, token: 'x' }, [])).rejects.toBeInstanceOf(SyncError);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('marks as permanent only the failures that retrying cannot fix', async () => {
+    const failure = async (body: string, status?: number) =>
+      createAppsScriptGateway(fakeFetch({ body, status }).fetchFn)
+        .ping(CONFIG)
+        .then(
+          () => 'ok',
+          (e: SyncError) => e.permanent,
+        );
+    expect(await failure(reply({ ok: false, error: 'unauthorized', permanent: true }))).toBe(true);
+    expect(await failure(reply({ ok: false, error: 'SYNC_TOKEN must be at least 24 characters', permanent: true }))).toBe(true);
+    expect(await failure('<html>Sign in</html>')).toBe(true);
+    expect(await failure('{}', 404)).toBe(true);
+    expect(await failure('{}', 403)).toBe(true);
+    expect(await failure('{}', 503)).toBe(false);
+    expect(await failure(reply({ ok: false, error: 'Lock timeout: another process was holding the lock for too long.' }))).toBe(false);
+    const offline = createAppsScriptGateway(async () => Promise.reject(new TypeError('Load failed')));
+    await expect(offline.ping(CONFIG)).rejects.toMatchObject({ permanent: false });
   });
 });

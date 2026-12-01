@@ -1,14 +1,17 @@
 /**
  * Gym Tracker sync endpoint (Google Apps Script web app bound to a Google Sheet).
  *
- * One row per set in the sheet named "sets". The app pushes changes with POST and reads them
- * back with GET. Both are protected by a shared secret stored in Script Properties (SYNC_TOKEN).
+ * One row per set in the sheet named "sets". Every request is a POST whose body is JSON sent as
+ * text/plain, authenticated by a shared secret stored in Script Properties (SYNC_TOKEN). The
+ * secret travels only in the body, never in the URL (URLs end up in logs and history).
  *
- *   POST body (JSON sent as text/plain):
- *     { token, ops: [ { op: 'upsert', set } | { op: 'delete', id, updatedAt } ] }
- *   GET ?token=...                -> every set (including soft-deleted ones)
- *   GET ?token=...&since=<iso>    -> sets written to the sheet after that cursor
- *   GET ?token=...&ping=1         -> connection test
+ *   { token, action: 'ping' }                 -> connection test
+ *   { token, action: 'push', ops: [...] }     -> apply changes
+ *        op = { op: 'upsert', set } | { op: 'delete', id, updatedAt, set? }
+ *   { token, action: 'pull', since?: <iso> }  -> sets written to the sheet after that cursor
+ *                                                (every set, soft-deleted ones included, without it)
+ *
+ * Every answer is JSON with `ok` and the protocol version `v`. GET is not part of the protocol.
  *
  * Conflicts: last write wins on `updatedAt` (the time the set was edited in the app).
  * Deletes are soft: the row stays with deleted = TRUE so other devices learn about it.
@@ -20,6 +23,23 @@
 
 const SHEET_NAME = 'sets';
 const TOKEN_PROPERTY = 'SYNC_TOKEN';
+/** Bumped when the request/response format changes; the app refuses to sync with another version. */
+const PROTOCOL_VERSION = 2;
+/** A shorter secret is refused outright (generate one with: openssl rand -base64 32). */
+const MIN_TOKEN_LENGTH = 24;
+/** Request body limit in characters, checked before the body is parsed. */
+const MAX_BODY_CHARS = 200000;
+const MAX_OPS = 500;
+/** Timestamps further in the future than this (device clock far ahead) are refused. */
+const MAX_CLOCK_AHEAD_MS = 24 * 60 * 60 * 1000;
+
+const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
+const SIDES = ['both', 'left', 'right'];
+const UNITS = ['kg', 'lb'];
+const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_EXERCISE_CHARS = 100;
+const MAX_NOTE_CHARS = 500;
 
 /** Column order for a new sheet. Columns are located by header name, so they can be reordered. */
 const HEADERS = [
@@ -33,38 +53,38 @@ const TEXT_COLUMNS = ['date', 'dayKey', 'exercise', 'side', 'unit', 'note', 'upd
 // Web app entry points
 // ---------------------------------------------------------------------------------------------
 
-function doGet(e) {
+function doGet() {
+  // No data and no secret ever travel through GET.
   return respond(function () {
-    const params = (e && e.parameter) || {};
-    checkToken(params.token);
-    if (params.ping) return { ok: true, rows: Object.keys(readTable(false).records).length };
-    // Reads take the same lock as writes: a pull can never observe half of a batch, so the
-    // cursor it returns never skips rows that are still being written.
-    return withLock(function () {
-      const table = readTable(false);
-      // Rows without a usable syncedAt (pasted or hand-edited) would never match a cursor.
-      const stamped = backfillSyncedAt(table.records, nextSyncedAt(table.records, Date.now()));
-      if (stamped.length) {
-        writeChanges(table, stamped);
-        SpreadsheetApp.flush();
-      }
-      const selected = selectSince(table.records, params.since);
-      return { ok: true, sets: selected.sets, cursor: selected.cursor };
-    });
+    throw requestError('This endpoint only accepts POST requests: update the Gym Tracker app');
   });
 }
 
 function doPost(e) {
   return respond(function () {
-    const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    checkToken(body.token);
-    const ops = Array.isArray(body.ops) ? body.ops : [];
+    const request = parseRequest(e && e.postData && e.postData.contents);
+    verifyToken(PropertiesService.getScriptProperties().getProperty(TOKEN_PROPERTY), request.token);
+    if (request.action === 'ping') return { ok: true };
+    // Reads take the same lock as writes: a pull can never observe half of a batch, so the
+    // cursor it returns never skips rows that are still being written.
     return withLock(function () {
+      if (request.action === 'pull') {
+        const table = readTable(false);
+        // Rows without a usable syncedAt (pasted or hand-edited) would never match a cursor.
+        const stamped = backfillSyncedAt(table.records, nextSyncedAt(table.records, Date.now()));
+        if (stamped.length) {
+          writeChanges(table, stamped);
+          SpreadsheetApp.flush();
+        }
+        const selected = selectSince(table.records, request.since);
+        return { ok: true, sets: selected.sets, cursor: selected.cursor };
+      }
+      const now = Date.now();
       const table = readTable(true);
-      const result = applyOps(table.records, ops, nextSyncedAt(table.records, Date.now()));
+      const result = applyOps(table.records, request.ops, nextSyncedAt(table.records, now), now);
       writeChanges(table, result.changedIds);
       SpreadsheetApp.flush();
-      return { ok: true, applied: result.applied, skipped: result.skipped, current: result.current };
+      return { ok: true, applied: result.applied, skipped: result.skipped, rejected: result.rejected, current: result.current };
     });
   });
 }
@@ -80,24 +100,125 @@ function withLock(work) {
 }
 
 function respond(work) {
-  let payload;
-  try {
-    payload = work();
-  } catch (err) {
-    payload = { ok: false, error: String((err && err.message) || err) };
-  }
-  return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON);
-}
-
-function checkToken(token) {
-  const expected = PropertiesService.getScriptProperties().getProperty(TOKEN_PROPERTY);
-  if (!expected) throw new Error('SYNC_TOKEN script property is not set');
-  if (typeof token !== 'string' || token !== expected) throw new Error('unauthorized');
+  return ContentService.createTextOutput(JSON.stringify(answer(work))).setMimeType(ContentService.MimeType.JSON);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Pure logic (no Google services) - mirrored by unit tests in the app repository
 // ---------------------------------------------------------------------------------------------
+
+/** Runs a request handler and turns its result, or whatever it throws, into the response payload. */
+function answer(work) {
+  let payload;
+  try {
+    payload = work();
+  } catch (err) {
+    payload = { ok: false, error: String((err && err.message) || err) };
+    // Tells the app that repeating the same request cannot succeed, so it stops retrying.
+    if (err && err.permanent === true) payload.permanent = true;
+  }
+  payload.v = PROTOCOL_VERSION;
+  return payload;
+}
+
+/** An error the caller has to fix (bad token, malformed or oversized request): retrying is pointless. */
+function requestError(message) {
+  const err = new Error(message);
+  err.permanent = true;
+  return err;
+}
+
+/**
+ * Checks the raw POST body and returns { token, action, ops, since }. The size limit applies
+ * before any parsing, so an anonymous caller cannot make the script chew on a huge payload.
+ */
+function parseRequest(raw) {
+  if (typeof raw !== 'string' || raw === '') throw requestError('bad request: empty body');
+  if (raw.length > MAX_BODY_CHARS) throw requestError('payload too large');
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch (err) {
+    throw requestError('bad request: body is not JSON');
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw requestError('bad request: body is not an object');
+  if (body.action !== 'ping' && body.action !== 'push' && body.action !== 'pull') {
+    throw requestError('unsupported request: update the Gym Tracker app');
+  }
+  const request = { token: body.token, action: body.action, ops: [], since: '' };
+  if (body.action === 'push') {
+    if (!Array.isArray(body.ops)) throw requestError('bad request: ops must be a list');
+    if (body.ops.length > MAX_OPS) throw requestError('too many ops in one request');
+    request.ops = body.ops;
+  }
+  if (body.action === 'pull' && body.since !== undefined && body.since !== null && body.since !== '') {
+    if (typeof body.since !== 'string' || toIso(Date.parse(body.since)) !== body.since) throw requestError('bad request: since is not a cursor');
+    request.since = body.since;
+  }
+  return request;
+}
+
+/** Throws unless `provided` is the configured secret and that secret is long enough to resist guessing. */
+function verifyToken(expected, provided) {
+  if (!expected) throw requestError('SYNC_TOKEN script property is not set');
+  if (String(expected).length < MIN_TOKEN_LENGTH) {
+    throw requestError('SYNC_TOKEN must be at least ' + MIN_TOKEN_LENGTH + ' characters: set a longer one in Script Properties');
+  }
+  if (typeof provided !== 'string' || provided !== expected) throw requestError('unauthorized');
+}
+
+function isNumberIn(value, min, max) {
+  return typeof value === 'number' && isFinite(value) && value >= min && value <= max;
+}
+
+function isTimestamp(value, nowMs) {
+  return isNumberIn(value, 0, nowMs + MAX_CLOCK_AHEAD_MS);
+}
+
+/**
+ * Name of the first field of `set` that is not acceptable, or '' when the set is valid. Numbers
+ * must be real numbers (a string could be a formula), enums must match, and text has length caps.
+ * The ranges are deliberately wider than what the app lets you enter.
+ */
+function invalidField(set, nowMs) {
+  if (!set || typeof set !== 'object') return 'set';
+  if (typeof set.id !== 'string' || !ID_PATTERN.test(set.id)) return 'id';
+  if (typeof set.date !== 'string' || !DATE_PATTERN.test(set.date)) return 'date';
+  if (DAY_KEYS.indexOf(set.dayKey) < 0) return 'dayKey';
+  if (typeof set.exercise !== 'string' || set.exercise.trim() === '' || set.exercise.length > MAX_EXERCISE_CHARS) return 'exercise';
+  if (!isNumberIn(set.setNumber, 0, 10000)) return 'setNumber';
+  if (SIDES.indexOf(set.side) < 0) return 'side';
+  if (!isNumberIn(set.weight, 0, 100000)) return 'weight';
+  if (UNITS.indexOf(set.unit) < 0) return 'unit';
+  if (!isNumberIn(set.reps, 0, 10000)) return 'reps';
+  if (set.rir !== undefined && set.rir !== null && !isNumberIn(set.rir, 0, 10)) return 'rir';
+  if (set.note !== undefined && set.note !== null && (typeof set.note !== 'string' || set.note.length > MAX_NOTE_CHARS)) return 'note';
+  if (set.deleted !== undefined && set.deleted !== null && typeof set.deleted !== 'boolean') return 'deleted';
+  if (!isTimestamp(set.createdAt, nowMs)) return 'createdAt';
+  if (!isTimestamp(set.updatedAt, nowMs)) return 'updatedAt';
+  return '';
+}
+
+/** Copy of a validated set holding only the known fields (nothing else ever reaches the sheet). */
+function cleanSet(set) {
+  const clean = {
+    id: set.id,
+    date: set.date,
+    dayKey: set.dayKey,
+    exercise: set.exercise,
+    setNumber: set.setNumber,
+    side: set.side,
+    weight: set.weight,
+    unit: set.unit,
+    reps: set.reps,
+    createdAt: set.createdAt,
+    updatedAt: set.updatedAt,
+  };
+  if (typeof set.rir === 'number') clean.rir = set.rir;
+  if (typeof set.note === 'string' && set.note !== '') clean.note = set.note;
+  if (set.deleted === true) clean.deleted = true;
+  return clean;
+}
 
 /** Epoch milliseconds from a cell that may hold an ISO string, a number or a Date. */
 function toMillis(value) {
@@ -149,29 +270,41 @@ function withoutSyncedAt(record) {
   return set;
 }
 
-function isValidSet(set) {
-  return !!set && typeof set.id === 'string' && set.id !== '' && typeof set.updatedAt === 'number' && !isNaN(set.updatedAt);
-}
-
 /**
  * Apply sync operations to `records` (map id -> set-like object with `syncedAt`), in place.
  * Last write wins on `updatedAt`; an equal timestamp is a no-op so retries are idempotent.
+ * - Every op is validated in full first. An invalid one is left out and listed in `rejected`
+ *   ({ id, reason }), so one bad record can never block the rest of the batch or later batches.
  * - A row whose stored `updatedAt` is unreadable counts as older than anything.
  * - When the sheet already holds a newer version, the op is skipped and that version is returned
  *   in `current`, so the device that sent the stale change converges on what the sheet has.
  * - A delete for an id the sheet has never seen is stored as a tombstone row (from `op.set`), so
  *   devices that received the set through another path still learn about the delete.
  */
-function applyOps(records, ops, syncedAt) {
-  const changed = {};
-  const current = {};
+function applyOps(records, ops, syncedAt, nowMs) {
+  const changed = Object.create(null);
+  const current = Object.create(null);
+  const rejected = [];
   let applied = 0;
   let skipped = 0;
+  const reject = function (op, reason) {
+    const source = op && (op.op === 'upsert' ? op.set : op);
+    const id = source && typeof source.id === 'string' ? source.id.slice(0, 64) : '';
+    rejected.push({ id: id, reason: reason });
+  };
   ops.forEach(function (op) {
-    const incoming = op && op.op === 'upsert' ? op.set : op;
-    if (!op || (op.op !== 'upsert' && op.op !== 'delete') || !isValidSet(incoming)) {
-      skipped += 1;
-      return;
+    if (!op || (op.op !== 'upsert' && op.op !== 'delete')) return reject(op, 'op');
+    let incoming;
+    let tombstone = null;
+    if (op.op === 'upsert') {
+      const field = invalidField(op.set, nowMs);
+      if (field) return reject(op, field);
+      incoming = cleanSet(op.set);
+    } else {
+      if (typeof op.id !== 'string' || !ID_PATTERN.test(op.id)) return reject(op, 'id');
+      if (!isTimestamp(op.updatedAt, nowMs)) return reject(op, 'updatedAt');
+      incoming = { id: op.id, updatedAt: op.updatedAt };
+      if (op.set && op.set.id === op.id && invalidField(op.set, nowMs) === '') tombstone = cleanSet(op.set);
     }
     const stored = records[incoming.id];
     const storedAt = stored && isFinite(stored.updatedAt) ? stored.updatedAt : -Infinity;
@@ -181,9 +314,9 @@ function applyOps(records, ops, syncedAt) {
       return;
     }
     if (op.op === 'delete') {
-      const base = stored || (isValidSet(op.set) && op.set.id === incoming.id ? op.set : null);
+      const base = stored || tombstone;
       if (!base) {
-        skipped += 1;
+        skipped += 1; // unknown id and no record to keep as a tombstone: nothing to propagate
         return;
       }
       records[incoming.id] = Object.assign({}, base, { deleted: true, updatedAt: incoming.updatedAt, syncedAt: syncedAt });
@@ -198,6 +331,7 @@ function applyOps(records, ops, syncedAt) {
     changedIds: Object.keys(changed),
     applied: applied,
     skipped: skipped,
+    rejected: rejected,
     current: Object.keys(current).map(function (id) {
       return withoutSyncedAt(records[id]);
     }),
@@ -280,7 +414,7 @@ function recordToRow(record, col, width, baseRow) {
 // ---------------------------------------------------------------------------------------------
 
 function columnMap(header) {
-  const col = {};
+  const col = Object.create(null);
   header.forEach(function (name, i) {
     const key = String(name).trim();
     if (key !== '' && col[key] === undefined) col[key] = i;
@@ -289,7 +423,7 @@ function columnMap(header) {
 }
 
 function emptyTable() {
-  return { sheet: null, col: columnMap(HEADERS), width: HEADERS.length, records: {}, rowNumbers: {}, rows: {} };
+  return { sheet: null, col: columnMap(HEADERS), width: HEADERS.length, records: Object.create(null), rowNumbers: Object.create(null), rows: Object.create(null) };
 }
 
 /** Reads the whole sheet. With `create`, makes the sheet / missing header columns first. */
@@ -319,7 +453,8 @@ function readTable(create) {
   const formatDate = function (d) {
     return Utilities.formatDate(d, timeZone, 'yyyy-MM-dd');
   };
-  const table = { sheet: sheet, col: col, width: values[0].length, records: {}, rowNumbers: {}, rows: {} };
+  // Maps keyed by ids coming from requests and cells have no prototype ("__proto__" is just a key).
+  const table = { sheet: sheet, col: col, width: values[0].length, records: Object.create(null), rowNumbers: Object.create(null), rows: Object.create(null) };
   for (let r = 1; r < values.length; r += 1) {
     const record = rowToRecord(values[r], col, formatDate);
     if (record.id === '' || table.records[record.id]) continue; // blank or duplicated row: ignore
@@ -337,7 +472,7 @@ function readTable(create) {
 function writeChanges(table, changedIds) {
   const sheet = table.sheet;
   const fresh = [];
-  const existing = {};
+  const existing = Object.create(null);
   changedIds.forEach(function (id) {
     const rowNumber = table.rowNumbers[id];
     if (rowNumber) existing[rowNumber] = recordToRow(table.records[id], table.col, table.width, table.rows[id]);

@@ -68,7 +68,12 @@ export function SyncSettings() {
     });
 
   const pendingLabel = status.pending === 1 ? '1 set waiting' : `${status.pending} sets waiting`;
-  const statusLabel = status.phase === 'idle' && status.pending > 0 ? pendingLabel : PHASE_LABELS[status.phase];
+  const statusLabel =
+    status.phase === 'idle' && status.pending > 0
+      ? pendingLabel
+      : status.phase === 'error' && status.stopped
+        ? 'Stopped — fix the problem below, then Sync now'
+        : PHASE_LABELS[status.phase];
 
   return (
     <section className="section">
@@ -132,6 +137,15 @@ export function SyncSettings() {
           <dt>Pending</dt>
           <dd>{status.pending}</dd>
         </div>
+        {status.rejectedSets > 0 && (
+          <div className="kv">
+            <dt>Not accepted</dt>
+            <dd className="sync-error">
+              {status.rejectedSets} {status.rejectedSets === 1 ? 'set was' : 'sets were'} refused by the Sheet
+              {status.rejectedReason ? ` (${status.rejectedReason})` : ''} and {status.rejectedSets === 1 ? 'is' : 'are'} only on this device
+            </dd>
+          </div>
+        )}
         {status.ignoredRows > 0 && (
           <div className="kv">
             <dt>Ignored rows</dt>

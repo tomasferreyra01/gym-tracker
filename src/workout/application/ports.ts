@@ -86,15 +86,41 @@ export interface PullResult {
   dropped: number;
 }
 
+/** A change the remote refused because the record itself is not acceptable (never retried as is). */
+export interface RejectedChange {
+  id: string;
+  /** name of the offending field, as reported by the remote */
+  reason: string;
+}
+
+/**
+ * A sync failure. `permanent` means repeating the same request cannot succeed (wrong token,
+ * unusable URL, outdated script): the user has to change something first.
+ */
+export class SyncError extends Error {
+  constructor(
+    message: string,
+    readonly permanent = false,
+  ) {
+    super(message);
+    this.name = 'SyncError';
+  }
+}
+
 export interface PushResult {
   /**
    * Remote versions that were newer than the change we sent (which the remote therefore
    * discarded). Applying them locally makes this device converge on what the remote holds.
    */
   current: SetEntry[];
+  /** Changes the remote refused as invalid. They count as delivered: resending cannot help. */
+  rejected: RejectedChange[];
 }
 
-/** Remote store. Every method rejects unless the remote explicitly confirmed success. */
+/**
+ * Remote store. Every method rejects (with a `SyncError` when it knows why) unless the remote
+ * explicitly confirmed success.
+ */
 export interface SyncGateway {
   push(config: SyncConfig, ops: SyncOp[]): Promise<PushResult>;
   pull(config: SyncConfig, since?: string): Promise<PullResult>;
@@ -108,6 +134,8 @@ export interface SyncState extends SyncConfig {
   lastError?: string;
   /** Invalid remote rows skipped by pulls since this remote was connected. */
   ignoredRows?: number;
+  /** Sets the remote refused as invalid (id -> offending field); they exist only on this device. */
+  rejected?: Record<string, string>;
 }
 
 export interface SyncStateRepository {

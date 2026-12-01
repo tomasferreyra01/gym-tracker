@@ -4,10 +4,10 @@ import { makeSet } from '../domain/testUtils';
 import type { SetEntry } from '../domain/types';
 import { openGymDb } from '../infrastructure/db';
 import { createIdbPorts } from '../infrastructure/idbRepositories';
-import type { Ports, PullResult, SyncConfig, SyncGateway, SyncOp } from './ports';
+import { SyncError, type Ports, type PullResult, type RejectedChange, type SyncConfig, type SyncGateway, type SyncOp } from './ports';
 import { createSyncService, type SyncService } from './syncService';
 
-const CONFIG: SyncConfig = { url: 'https://script.example/exec', token: 'secret' };
+const CONFIG: SyncConfig = { url: 'https://script.google.com/macros/s/one/exec', token: 'secret' };
 
 /**
  * In-memory stand-in for the Sheet: last-write-wins by updatedAt, cursor = number of writes. Like
@@ -21,12 +21,19 @@ function createFakeGateway() {
     pulls: [] as (string | undefined)[],
     /** URL each request was sent to, in order */
     urls: [] as string[],
-    failNext: null as string | null,
+    failNext: null as string | Error | null,
+    /** ids the next push refuses as invalid */
+    rejectNext: [] as RejectedChange[],
     /** invalid rows the next pull reports as dropped */
     dropNext: 0,
     /** runs while a push request is "in flight" */
     duringPush: null as (() => Promise<void>) | null,
     remote,
+    throwIfFailing() {
+      const failure = gateway.failNext;
+      gateway.failNext = null;
+      if (failure) throw typeof failure === 'string' ? new Error(failure) : failure;
+    },
     put(set: SetEntry) {
       remote.set(set.id, { ...set, seq: ++seq });
     },
@@ -36,13 +43,12 @@ function createFakeGateway() {
       const hook = gateway.duringPush;
       gateway.duringPush = null;
       if (hook) await hook();
-      if (gateway.failNext) {
-        const message = gateway.failNext;
-        gateway.failNext = null;
-        throw new Error(message);
-      }
+      gateway.throwIfFailing();
+      const rejected = gateway.rejectNext;
+      gateway.rejectNext = [];
       const current: SetEntry[] = [];
       for (const op of ops) {
+        if (rejected.some((r) => r.id === op.set.id)) continue;
         const cur = remote.get(op.set.id);
         const updatedAt = op.op === 'upsert' ? op.set.updatedAt : op.updatedAt;
         if (cur && cur.updatedAt >= updatedAt) {
@@ -52,16 +58,12 @@ function createFakeGateway() {
         }
         remote.set(op.set.id, { ...(cur ?? op.set), ...(op.op === 'upsert' ? op.set : { deleted: true, updatedAt }), seq: ++seq });
       }
-      return { current };
+      return { current, rejected };
     },
     async pull(config: SyncConfig, since?: string): Promise<PullResult> {
       gateway.urls.push(config.url);
       gateway.pulls.push(since);
-      if (gateway.failNext) {
-        const message = gateway.failNext;
-        gateway.failNext = null;
-        throw new Error(message);
-      }
+      gateway.throwIfFailing();
       const after = since ? Number(since) : 0;
       const sets = [...remote.values()].filter((r) => r.seq > after).map(({ seq: _seq, ...set }) => set);
       const dropped = gateway.dropNext;
@@ -69,7 +71,7 @@ function createFakeGateway() {
       return { sets, cursor: String(seq), dropped };
     },
     async ping(config: SyncConfig) {
-      if (config.token !== CONFIG.token) throw new Error('Wrong token');
+      if (config.token !== CONFIG.token) throw new SyncError('Wrong token', true);
     },
   };
   return gateway satisfies SyncGateway;
@@ -176,6 +178,22 @@ describe('push', () => {
     expect(gateway.remote.get('a')!.weight).toBe(120);
     expect(await ports.outbox.count()).toBe(0);
   });
+
+  it('acknowledges sets the remote refused as invalid and tells the user until a later version is accepted', async () => {
+    await ports.sets.save(makeSet({ id: 'bad' }));
+    await ports.sets.save(makeSet({ id: 'good' }));
+    gateway.rejectNext = [{ id: 'bad', reason: 'weight' }];
+    const status = await sync.syncNow();
+    expect(status).toMatchObject({ phase: 'idle', pending: 0, rejectedSets: 1, rejectedReason: 'weight' });
+    expect(gateway.remote.has('bad')).toBe(false);
+    expect(gateway.pushes).toHaveLength(1); // not resent in a loop
+    expect((await ports.syncState.load()).rejected).toEqual({ bad: 'weight' });
+    expect((await createSyncService(ports, gateway).start()).rejectedSets).toBe(1);
+
+    await ports.sets.save(makeSet({ id: 'bad', weight: 50, updatedAt: 99 })); // the user fixed it
+    expect(await sync.syncNow()).toMatchObject({ rejectedSets: 0, rejectedReason: undefined });
+    expect(gateway.remote.get('bad')!.weight).toBe(50);
+  });
 });
 
 describe('pull', () => {
@@ -217,7 +235,7 @@ describe('pull', () => {
     expect((await sync.syncNow()).ignoredRows).toBe(3);
     expect((await ports.syncState.load()).ignoredRows).toBe(3);
     expect((await createSyncService(ports, gateway).start()).ignoredRows).toBe(3);
-    await sync.saveConfig({ url: 'https://script.example/other/exec', token: 'secret' });
+    await sync.saveConfig({ url: 'https://script.google.com/macros/s/other/exec', token: 'secret' });
     expect(sync.getStatus().ignoredRows).toBe(0);
   });
 
@@ -279,18 +297,18 @@ describe('scheduling and configuration', () => {
     await sync.syncNow();
     expect(await ports.outbox.count()).toBe(0);
 
-    await sync.saveConfig({ url: 'https://script.example/other/exec', token: 'secret' });
+    await sync.saveConfig({ url: 'https://script.google.com/macros/s/other/exec', token: 'secret' });
     expect((await ports.syncState.load()).cursor).toBeUndefined();
     expect((await ports.outbox.listPending()).map((e) => e.id).sort()).toEqual(['a', 'b']);
-    expect(await ports.syncState.load()).toEqual({ url: 'https://script.example/other/exec', token: 'secret' });
+    expect(await ports.syncState.load()).toEqual({ url: 'https://script.google.com/macros/s/other/exec', token: 'secret' });
     // Same URL, new token: nothing is re-queued.
     await sync.syncNow();
-    await sync.saveConfig({ url: 'https://script.example/other/exec', token: 'secret' });
+    await sync.saveConfig({ url: 'https://script.google.com/macros/s/other/exec', token: 'secret' });
     expect(await ports.outbox.count()).toBe(0);
   });
 
   it('never lets a sync that races saveConfig leak the old URL or cursor into the new configuration', async () => {
-    const OTHER = 'https://script.example/other/exec';
+    const OTHER = 'https://script.google.com/macros/s/other/exec';
     await ports.sets.save(makeSet({ id: 'a' }));
     gateway.put(makeSet({ id: 'r1' }));
     await sync.syncNow();
@@ -308,6 +326,37 @@ describe('scheduling and configuration', () => {
     // The new Sheet received the full history: both local sets were pushed to it, pulled from scratch.
     expect(gateway.pushes.flat().map((op) => (op.op === 'upsert' ? op.set.id : op.id)).sort()).toEqual(['a', 'a', 'r1']);
     expect(gateway.pulls.at(-2)).toBeUndefined();
+  });
+
+  it('stops retrying after a permanent error until the user acts, and keeps retrying transient ones', async () => {
+    await ports.sets.save(makeSet({ id: 'a' }));
+    gateway.failNext = new SyncError('Wrong token', true);
+    expect(await sync.syncNow()).toMatchObject({ phase: 'error', stopped: true, lastError: 'Wrong token', pending: 1 });
+    expect(liveTimers()).toEqual([]); // no retry timer
+
+    // Automatic triggers (new set, back online, app in foreground) do not hit the server either.
+    await ports.sets.save(makeSet({ id: 'b' }));
+    await sync.notifyLocalChange();
+    await sync.autoSync();
+    expect(liveTimers()).toEqual([]);
+    expect(gateway.pushes).toHaveLength(1);
+    expect(sync.getStatus()).toMatchObject({ phase: 'error', stopped: true, pending: 2 });
+
+    // Saving the settings again (or tapping "Sync now") lifts the pause.
+    await sync.saveConfig(CONFIG);
+    expect(sync.getStatus()).toMatchObject({ phase: 'idle', stopped: false });
+    expect(await sync.autoSync()).toMatchObject({ phase: 'idle', pending: 0 });
+
+    gateway.failNext = new SyncError('Sync timed out');
+    expect(await sync.syncNow()).toMatchObject({ phase: 'error', stopped: false });
+    expect(liveTimers().map((t) => t.ms)).toEqual([15_000]);
+  });
+
+  it('refuses to store a sync URL outside script.google.com', async () => {
+    await expect(sync.saveConfig({ url: 'https://evil.example/exec', token: 'secret' })).rejects.toThrow('must be on https://script.google.com/');
+    await expect(sync.saveConfig({ url: 'http://script.google.com/macros/s/x/exec', token: 'secret' })).rejects.toThrow('https://');
+    expect((await ports.syncState.load()).url).toBe(CONFIG.url);
+    expect(await sync.testConnection({ url: 'https://evil.example/exec', token: 'secret' })).toEqual({ ok: true }); // fake gateway: the real one refuses, see its tests
   });
 
   it('restores persisted status on start and tests the connection without syncing', async () => {

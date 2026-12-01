@@ -24,8 +24,16 @@ sync.
 ## 3. Choose a token
 
 The token is a password shared between the script and the app. Anyone who has both the URL and
-the token can read and write your gym data, so make it long and random (for example 30+
-characters from a password manager). Avoid spaces.
+the token can read and write your gym data, so it must be long and random. Generate one in a
+terminal:
+
+```sh
+openssl rand -base64 32
+```
+
+(or take 32+ random characters from a password manager). The script **refuses tokens shorter
+than 24 characters**: the app then shows `SYNC_TOKEN must be at least 24 characters`. Avoid
+spaces, and do not reuse a password.
 
 1. In the Apps Script editor, click the gear icon **Project Settings** in the left sidebar.
 2. Scroll to **Script Properties** → **Add script property**.
@@ -48,6 +56,16 @@ characters from a password manager). Avoid spaces.
 
 "Anyone" is required because the app on your phone is not signed in to Google. The token is what
 keeps other people out: without it the script answers `unauthorized` and returns nothing.
+
+How the token is protected:
+
+- It is sent only inside the body of HTTPS POST requests, never in the URL, so it does not end
+  up in browser history, server logs or referrers. Opening the URL in a browser (a GET) only
+  says that the endpoint accepts POST.
+- The app only sends it to `https://script.google.com/…`; any other address is refused when you
+  save it.
+- It is stored on your phone, in the app's local storage. Anyone with the unlocked phone could
+  read it; change it (see below) if the phone is lost.
 
 ## 5. Connect the app
 
@@ -82,17 +100,31 @@ Tips:
 
 ## Updating the script later
 
-If `Code.gs` changes, the URL can stay the same as long as you update the **existing**
-deployment:
+The app and the script have to speak the same protocol version. After an app update that changes
+`Code.gs`, the app stops syncing and shows `The Apps Script is out of date` until you redeploy
+(nothing is lost meanwhile: sets wait on the phone). Update the **existing** deployment so the
+URL stays the same:
 
 1. **Extensions → Apps Script**, replace the code with the new `Code.gs`, save.
 2. **Deploy → Manage deployments**.
 3. Select your deployment → pencil icon (**Edit**).
 4. Version: **New version** → **Deploy**.
+5. In the app: **Settings → Sync now**.
 
 Do **not** use "New deployment" for updates: that creates a different URL, and you would have to
 paste the new one into the app. Saving the code alone is not enough either — the `/exec` URL
 keeps running the last deployed version.
+
+### Upgrading from the first version of the script
+
+The current script (protocol version 2) differs from the first one in ways you will notice:
+
+- Everything goes through POST. The first script served pulls with GET and the token in the
+  URL; the current app no longer does that, so the old script must be replaced as described
+  above.
+- Tokens shorter than 24 characters are refused. If yours is shorter, generate a new one
+  (`openssl rand -base64 32`), put it in the `SYNC_TOKEN` script property and in the app.
+- Because the old token travelled in URLs, replacing it is a good idea even if it is long enough.
 
 ## Changing the token
 
@@ -105,6 +137,12 @@ Settings. Do this if you think the token leaked.
 | --- | --- |
 | `Wrong token` | The token in the app differs from `SYNC_TOKEN` (extra space, wrong case). |
 | `SYNC_TOKEN script property is not set` | Step 3 was skipped or the property name is misspelled. |
+| `SYNC_TOKEN must be at least 24 characters` | Set a longer token in Script Properties and in the app (step 3). |
+| `The Apps Script is out of date` | Paste the current `Code.gs` and deploy it as a **New version** of the same deployment. |
+| `The Apps Script URL must be on https://script.google.com/` | Paste the Web app URL from step 4, nothing else. |
+| Status `Stopped` | The error cannot fix itself (token, URL, outdated script), so the app stopped retrying. Fix it, then **Save** or **Sync now**. |
+| `Not accepted: N sets…` | The Sheet refused those sets as invalid (the field is named). They stay on the phone; edit them in the app to send them again. |
+| `Ignored rows: N…` | Rows in the Sheet are not valid sets, usually after editing the `sets` tab by hand. Fix or delete those rows. |
 | `Unexpected response…` | The URL must end in `/exec` (not `/dev`), and access must be **Anyone**. |
 | `Network error…` | No connection, or a content blocker is blocking `script.google.com`. |
 | Sheet does not change after a code update | The new code was saved but not deployed as a new version. |

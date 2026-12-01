@@ -62,9 +62,10 @@ export async function createServices(): Promise<Services> {
 
 /** Starts sync and wires the browser triggers (app start, back online, app brought to foreground). */
 export function attachSyncTriggers(sync: SyncService): () => void {
-  const onOnline = () => void sync.syncNow();
+  // Automatic triggers respect the pause after a permanent error (wrong token, bad URL).
+  const onOnline = () => void sync.autoSync();
   const onVisible = () => {
-    if (document.visibilityState === 'visible') void sync.syncNow();
+    if (document.visibilityState === 'visible') void sync.autoSync();
   };
   window.addEventListener('online', onOnline);
   document.addEventListener('visibilitychange', onVisible);
