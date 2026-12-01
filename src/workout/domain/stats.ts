@@ -1,3 +1,4 @@
+import { bySetOrder } from './sets';
 import type { SetEntry, Unit } from './types';
 import { normalizeName, toKg } from './units';
 
@@ -21,40 +22,6 @@ export function setE1rmKg(s: Pick<SetEntry, 'weight' | 'unit' | 'reps'>): number
 }
 
 const live = (sets: SetEntry[]) => sets.filter((s) => !s.deleted);
-
-export interface TopSet {
-  exercise: string;
-  date: string;
-  weightKg: number;
-  reps: number;
-  e1rmKg: number;
-}
-
-/**
- * Best set (by e1RM, ties by weight) for each exercise on each date, normalized to kg.
- * Sorted by exercise key, then date ascending.
- */
-export function topSetPerExercisePerDate(sets: SetEntry[]): TopSet[] {
-  const best = new Map<string, TopSet>();
-  for (const s of live(sets)) {
-    const key = `${normalizeName(s.exercise)}|${s.date}`;
-    const cand: TopSet = {
-      exercise: s.exercise,
-      date: s.date,
-      weightKg: toKg(s.weight, s.unit),
-      reps: s.reps,
-      e1rmKg: setE1rmKg(s),
-    };
-    const cur = best.get(key);
-    if (!cur || cand.e1rmKg > cur.e1rmKg || (cand.e1rmKg === cur.e1rmKg && cand.weightKg > cur.weightKg)) {
-      best.set(key, cand);
-    }
-  }
-  return [...best.values()].sort(
-    (a, b) =>
-      normalizeName(a.exercise).localeCompare(normalizeName(b.exercise)) || a.date.localeCompare(b.date),
-  );
-}
 
 /** Monday (YYYY-MM-DD) of the ISO week containing the given date. */
 export function weekStart(date: string): string {
@@ -90,28 +57,6 @@ export interface PersonalRecord {
   weightKg: number;
   reps: number;
   e1rmKg: number;
-}
-
-/**
- * Chronological PR progression per exercise: every set that strictly beat the previous
- * best e1RM for that exercise. Within one date, sets are considered in setNumber order.
- */
-export function detectPRs(sets: SetEntry[]): PersonalRecord[] {
-  const ordered = [...live(sets)].sort(
-    (a, b) => a.date.localeCompare(b.date) || a.setNumber - b.setNumber || a.createdAt - b.createdAt,
-  );
-  const bestByEx = new Map<string, number>();
-  const prs: PersonalRecord[] = [];
-  for (const s of ordered) {
-    const key = normalizeName(s.exercise);
-    const e1rm = setE1rmKg(s);
-    if (e1rm <= 0) continue;
-    if (e1rm > (bestByEx.get(key) ?? 0)) {
-      bestByEx.set(key, e1rm);
-      prs.push({ exercise: s.exercise, date: s.date, weightKg: toKg(s.weight, s.unit), reps: s.reps, e1rmKg: e1rm });
-    }
-  }
-  return prs;
 }
 
 /** Would this candidate set beat the best e1RM among existing sets of the same exercise? */
@@ -230,7 +175,7 @@ export function groupSessions(sets: SetEntry[]): SessionGroup[] {
         g.sets.push(s);
         exercises.set(key, g);
       }
-      for (const g of exercises.values()) g.sets.sort((a, b) => a.setNumber - b.setNumber || a.createdAt - b.createdAt);
+      for (const g of exercises.values()) g.sets.sort(bySetOrder);
       return { date, dayKey: ordered[0].dayKey, exercises: [...exercises.values()] };
     });
 }

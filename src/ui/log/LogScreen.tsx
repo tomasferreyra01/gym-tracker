@@ -60,7 +60,7 @@ export function LogScreen({ active, dataVersion }: Props) {
     const request = ++latest.current;
     const [session, sets, templates] = await Promise.all([workout.getSession(date, dayKey), workout.getDaySets(date), workout.getTemplates()]);
     if (request !== latest.current) return; // a newer reload (other day/date) already took over
-    setExercises(session.exercises);
+    setExercises(session);
     setDaySets(sets);
     setTitle(templates.find((t) => t.dayKey === dayKey)?.title ?? '');
   }, [workout, date, dayKey]);

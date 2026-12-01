@@ -214,7 +214,7 @@ describe('workout service', () => {
     expect(u!.updatedAt).toBeGreaterThan(s.updatedAt);
     await svc.deleteSet(s.id);
     expect(await svc.updateSet(s.id, { reps: 1 })).toBeUndefined();
-    expect(await svc.exerciseSetsOn(base.date, base.exercise)).toEqual([]);
+    expect(await svc.getDaySets(base.date)).toEqual([]);
   });
   it('gives concurrent logSet calls (double tap) distinct set numbers', async () => {
     const both = await Promise.all([
@@ -284,17 +284,17 @@ describe('workout service', () => {
   });
   it('builds a session with swaps and extras, and a catalog that includes logged names', async () => {
     const s0 = await svc.getSession('2026-01-05', 'mon');
-    expect(s0.exercises).toHaveLength(8);
+    expect(s0).toHaveLength(8);
     await svc.swapExercise('2026-01-05', 'mon', 'Press plano', 'Press máquina');
     await svc.addExtraExercise('2026-01-05', 'mon', 'Dips');
     const s1 = await svc.getSession('2026-01-05', 'mon');
-    expect(s1.exercises).not.toContain('Press plano');
-    expect(s1.exercises[0]).toBe('Press máquina'); // takes the place of the exercise it replaced
-    expect(s1.exercises.at(-1)).toBe('Dips');
+    expect(s1).not.toContain('Press plano');
+    expect(s1[0]).toBe('Press máquina'); // takes the place of the exercise it replaced
+    expect(s1.at(-1)).toBe('Dips');
     // Regression: the plan was keyed by date only, so Monday's swap showed up on Tuesday's template.
     const other = await svc.getSession('2026-01-05', 'tue');
-    expect(other.exercises).not.toContain('Press máquina');
-    expect(other.exercises).not.toContain('Dips');
+    expect(other).not.toContain('Press máquina');
+    expect(other).not.toContain('Dips');
     await svc.logSet({ ...base, exercise: 'Fondos raros', side: 'both', weight: 0, reps: 10 });
     expect(await svc.getCatalog()).toContain('Fondos raros');
     expect(await svc.canonicalName('press   PLANO')).toBe('Press plano');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectPRs, epley1RM, isPR, setVolumeKg, topSetPerExercisePerDate, weekStart, weeklyVolume } from './stats';
+import { epley1RM, isPR, setVolumeKg, weekStart, weeklyVolume } from './stats';
 import { makeSet } from './testUtils';
 
 describe('epley1RM', () => {
@@ -17,35 +17,6 @@ describe('setVolumeKg', () => {
   it('normalizes lb to kg', () => {
     expect(setVolumeKg({ weight: 100, unit: 'lb', reps: 10 })).toBeCloseTo(453.59237, 4);
     expect(setVolumeKg({ weight: 50, unit: 'kg', reps: 10 })).toBe(500);
-  });
-});
-
-describe('topSetPerExercisePerDate', () => {
-  it('picks the best e1RM per exercise per date and normalizes to kg', () => {
-    const sets = [
-      makeSet({ weight: 100, reps: 5 }),
-      makeSet({ weight: 110, reps: 3, setNumber: 2 }),
-      makeSet({ exercise: 'press plano', weight: 225, unit: 'lb', reps: 5, date: '2026-01-12' }),
-    ];
-    const top = topSetPerExercisePerDate(sets);
-    expect(top).toHaveLength(2);
-    expect(top[0].date).toBe('2026-01-05');
-    expect(top[0].weightKg).toBe(110); // 110x3 (121 e1RM) beats 100x5 (116.7)
-  });
-  it('compares by e1RM, not raw weight', () => {
-    const top = topSetPerExercisePerDate([
-      makeSet({ weight: 100, reps: 10 }), // 133.3
-      makeSet({ weight: 110, reps: 3, setNumber: 2 }), // 121
-    ]);
-    expect(top[0].weightKg).toBe(100);
-  });
-  it('ignores deleted sets and merges name variants', () => {
-    const top = topSetPerExercisePerDate([
-      makeSet({ exercise: 'Jalón uni', weight: 50 }),
-      makeSet({ exercise: 'jalon uni', weight: 60, deleted: true }),
-    ]);
-    expect(top).toHaveLength(1);
-    expect(top[0].weightKg).toBe(50);
   });
 });
 
@@ -83,14 +54,6 @@ describe('PR detection', () => {
     makeSet({ weight: 105, reps: 5, date: '2026-01-19' }), // PR
     makeSet({ exercise: 'Prensa', weight: 200, reps: 8, date: '2026-01-19' }),
   ];
-  it('lists strictly improving e1RM sets chronologically per exercise', () => {
-    const prs = detectPRs(history);
-    expect(prs.map((p) => `${p.exercise}@${p.date}`)).toEqual([
-      'Press plano@2026-01-05',
-      'Press plano@2026-01-19',
-      'Prensa@2026-01-19',
-    ]);
-  });
   it('isPR compares a candidate against history across units', () => {
     expect(isPR({ exercise: 'Press plano', weight: 250, unit: 'lb', reps: 5 }, history)).toBe(true); // 113.4kg
     expect(isPR({ exercise: 'Press plano', weight: 200, unit: 'lb', reps: 5 }, history)).toBe(false);

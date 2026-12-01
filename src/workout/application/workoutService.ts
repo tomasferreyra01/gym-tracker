@@ -2,7 +2,6 @@ import { buildCatalog, findExisting, rankCatalog } from '../domain/catalog';
 import {
   addToPlan,
   emptyPlan,
-  removeFromPlan,
   resolveSessionExercises,
   swapInPlan,
   type SessionPlan,
@@ -75,21 +74,19 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
     saveTemplate: (t: DayTemplate) => ports.templates.save(t),
     resetTemplate: (k: DayKey) => ports.templates.reset(k),
 
-    async getSession(date: string, dayKey: DayKey): Promise<{ exercises: string[]; plan: SessionPlan }> {
+    /** The exercises to show for a date under a day template, in order. */
+    async getSession(date: string, dayKey: DayKey): Promise<string[]> {
       const templates = await ports.templates.list();
       const template = templates.find((t) => t.dayKey === dayKey)!;
       const plan = await planFor(date, dayKey);
       const daySets = await ports.sets.listByDate(date);
-      return { exercises: resolveSessionExercises(template, plan, daySets), plan };
+      return resolveSessionExercises(template, plan, daySets);
     },
     async swapExercise(date: string, dayKey: DayKey, from: string, to: string) {
       await ports.plans.save(swapInPlan(await planFor(date, dayKey), from, to));
     },
     async addExtraExercise(date: string, dayKey: DayKey, name: string) {
       await ports.plans.save(addToPlan(await planFor(date, dayKey), name));
-    },
-    async removeFromSession(date: string, dayKey: DayKey, name: string) {
-      await ports.plans.save(removeFromPlan(await planFor(date, dayKey), name));
     },
 
     // ---- catalog & prefs ----
@@ -107,7 +104,6 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
     },
 
     // ---- sets ----
-    exerciseSetsOn,
     previousSession,
     getDaySets: (date: string) => ports.sets.listByDate(date),
 
