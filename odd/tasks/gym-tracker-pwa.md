@@ -1,0 +1,66 @@
+# Feature: gym-tracker-pwa
+
+## Objective
+Replace the "RUTINA GYM 2026.xlsx" weekly-matrix spreadsheet with a mobile-first PWA (installed on iPhone via Safari "Add to Home Screen") to log sets quickly at the gym and view progress over time, synced to a Google Sheet so data is visible from a computer.
+
+## Problem / Why
+- Weekly matrix layout (exercise rows x S1..S4 columns) wastes cells (S4, RIR mostly empty) and is slow to edit on a phone.
+- No unit field: lb values live as "lbs" in notes, so kg/lb are mixed.
+- No support for unilateral sets (left/right with different reps).
+- Exercises change on the fly (busy machines); names drift ("Jalón uni", "Jalon unilateral", "Jalón unilateral ").
+
+## Scope (authorized)
+- Mobile-first React + TypeScript PWA (Vite, vite-plugin-pwa), offline-capable.
+- Data model: one record per set.
+- Local-first storage (IndexedDB) + sync to Google Sheet via a Google Apps Script web app.
+- Logging screen, history, progress stats/charts, settings.
+- GitHub Pages deploy workflow (no push until the user configures their PERSONAL GitHub account).
+- Out of scope for now: importing historical xlsx data (deferred; done after the app is finished).
+
+## Constraints
+- Deploy to the user's personal GitHub, not the currently logged-in account. No push/remote without explicit user action.
+- Max 3 sets typical (allow adding more).
+- UI copy in English (artifact language default); exercise names are user data (Spanish).
+- Data model must stay stable so the later xlsx import is a pure mapping script.
+
+## Data model
+`SetEntry { id (uuid), date (YYYY-MM-DD), dayKey (mon..fri), exercise, setNumber, side ('both'|'left'|'right'), weight, unit ('kg'|'lb'), reps, rir?, note?, createdAt, updatedAt, deleted? }`
+
+## Default day templates (from xlsx, editable in-app)
+- mon PUSH: Press plano, Press inclinado mancuernas, Press militar mancuernas, Aperturas / cruce en polea, Vuelos sentado (deltoides post.), Press francés barra W, Tríceps barra W, Abs
+- tue PULL: Pull over, Jalón agarre neutro, Remo gironda, Remo T, Vuelos posteriores, Curl martillo, Curl inclinado mancuernas, Dominadas con lastre
+- wed SQUAT: Sentadilla libre, Prensa, Extensiones cuádriceps, Sillón isquios, Aductor, Gemelos, Elevaciones laterales unilateral sentado, Abs
+- thu UPPER: Press inclinado con barra, Remo libre, Jalón unilateral, Aperturas polea, Tríceps en polea trasnuca, Francés sentado, Curl de bíceps, Bíceps en polea, Abs
+- fri HAMSTRING: Curl femoral, Peso muerto, Sillón cuádriceps, Abductor, Elevaciones laterales en polea, Gemelos
+
+## TDD
+- Mode: off (source: no project/session TDD configuration). Ordinary functional checks still apply.
+- Runner: vitest (`npm test`), plus `npx tsc --noEmit` and `npm run build`.
+
+## Delivery
+- Branch: `feat/gym-tracker-pwa`. Work-unit commits per task, Conventional Commits, no AI attribution.
+- Forecast: > 400 authored lines total. Strategy: ask-on-risk; no remote exists yet, so the chain/PR strategy is asked before the first push.
+- RDD: off (global) — no native review.
+
+## Tasks
+- [x] T1 Scaffold (Vite + React + TS + vitest + vite-plugin-pwa) + domain: SetEntry, unit conversion, stats (e1RM Epley, top set per session, weekly volume, PRs) with unit tests. Route: delegated.
+- [ ] T2 Local persistence: IndexedDB repository, sync outbox store, day templates (seeded, editable), exercise catalog with autocomplete source. Route: delegated.
+- [ ] T3 Logging UI: pick day (defaults to today), exercises prefilled with last session values, +/- steppers, add set, kg/lb toggle per exercise (remembered), unilateral toggle (left/right), swap/add exercise with autocomplete, edit/delete set. Route: delegated.
+- [ ] T4 Google Sheets sync: Apps Script (token-protected doGet list / doPost upsert+delete), client sync adapter (outbox flush on save/online/focus, pull+merge last-write-wins), settings screen (URL + token), sync status. Route: delegated.
+- [ ] T5 History + Progress UI: per-exercise charts (top weight and e1RM in kg over time), PR list, weekly volume. Route: delegated.
+- [ ] T6 PWA polish + deploy: manifest, icons, iOS meta/safe areas, GitHub Pages workflow, README with Apps Script + install setup. Route: delegated.
+- [ ] T7 (deferred) Import historical xlsx data.
+
+## Acceptance criteria
+- Logging a set takes a few taps; works offline; syncs when online.
+- kg/lb and unilateral recorded per set; stats normalize to kg.
+- Data visible in the Google Sheet (one row per set).
+- `npm test`, `tsc --noEmit`, `npm run build` pass.
+
+## Progress / evidence
+- 2026-12-01: repo created at ~/Desktop/gym-tracker, branch feat/gym-tracker-pwa (initial commit a37a855).
+
+- T1 done, commit 51067c3: `npm test -- --run` 2 files / 18 tests passed; `npx tsc --noEmit` clean; `npm run build` OK (PWA sw generated). Domain in src/workout/domain (types, units, stats, dates, defaults).
+
+## Next step
+T1–T3 via one delegated writer.
