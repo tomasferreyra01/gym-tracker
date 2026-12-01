@@ -10,7 +10,7 @@ const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 /**
  * Content Security Policy for the built app, as a <meta> tag (GitHub Pages cannot send headers).
  * - Scripts: only the app's own files. The build has no inline script (the service worker is
- *   registered from registerSW.js), so an injected <script> or event handler cannot run.
+ *   registered from the app bundle), so an injected <script> or event handler cannot run.
  * - Network: only this origin plus the Apps Script endpoint. Apps Script answers through a
  *   redirect to script.googleusercontent.com and redirects are checked too, so both hosts are listed.
  * - Styles allow inline attributes: React `style` props and some iOS layout workarounds need them.
@@ -55,8 +55,9 @@ export default defineConfig({
         description: 'Log sets fast at the gym and track your progress.',
         display: 'standalone',
         orientation: 'portrait',
+        // No theme_color: a manifest holds a single value, which would be wrong in one of the two
+        // colour schemes. index.html declares one <meta name="theme-color"> per scheme instead.
         background_color: '#000000',
-        theme_color: '#000000',
         start_url: base,
         scope: base,
         icons: [
@@ -67,5 +68,8 @@ export default defineConfig({
       },
     }),
   ],
+  // One script file: the app is small, and a page left open across a deploy can then never ask
+  // for a chunk that the new version no longer has.
+  build: { rolldownOptions: { output: { codeSplitting: false } } },
   test: { environment: 'node', include: ['src/**/*.test.ts'] },
 });
