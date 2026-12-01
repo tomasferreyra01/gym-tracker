@@ -7,6 +7,7 @@ import { fmtDate, fmtNum, fmtSet } from '../format';
 import { CheckIcon, ChevronRightIcon, SwapIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
 import { useAction } from '../shared/useAction';
+import { useLinger } from '../shared/useLinger';
 import { SetForm, UNITS, type SetDraft } from './SetForm';
 import { SetList } from './SetList';
 
@@ -19,10 +20,15 @@ interface Props {
   expanded: boolean;
   /** scroll this exercise into view when it opens (it was just added or swapped in) */
   reveal?: boolean;
+  /** sets that were a personal record when logged */
+  prIds?: ReadonlySet<string>;
   onToggle: () => void;
   onSwap: () => void;
   onChanged: () => void;
 }
+
+/** Matches the collapse transition in styles.css. */
+const COLLAPSE_MS = 320;
 
 const FALLBACK: SetDraft = { weight: 0, reps: 10, side: 'both', note: '' };
 
@@ -34,11 +40,14 @@ function nextSide(sets: SetEntry[], unilateral: boolean): Side {
 }
 
 /** Container for one exercise: owns prefs, previous-session reference and the add draft. */
-export function ExerciseSection({ service, date, dayKey, exercise, sets, expanded, reveal = false, onToggle, onSwap, onChanged }: Props) {
+export function ExerciseSection({ service, date, dayKey, exercise, sets, expanded, reveal = false, prIds, onToggle, onSwap, onChanged }: Props) {
   const [prefs, setPrefs] = useState<ExercisePrefs | null>(null);
   const [prev, setPrev] = useState<{ date: string; sets: SetEntry[] } | undefined>();
   const [draft, setDraft] = useState<SetDraft>(FALLBACK);
   const [editing, setEditing] = useState(false);
+  const [freshId, setFreshId] = useState<string | undefined>();
+  // The body stays mounted while it collapses, so closing animates like opening.
+  const rendered = useLinger(expanded, COLLAPSE_MS);
   const { busy, run } = useAction();
   const root = useRef<HTMLElement>(null);
   /** The user changed the numbers of the next set: nothing but logging it may replace them. */
@@ -65,6 +74,7 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
 
   useEffect(() => {
     if (expanded && reveal) root.current?.scrollIntoView({ block: 'nearest' });
+    if (!expanded) setFreshId(undefined); // reopening must not replay the entrance of an old set
   }, [expanded, reveal]);
 
   // Prefill the next set when the exercise opens, a set is logged or removed, or the side to log
@@ -96,7 +106,7 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
   const addSide: Side = !unilateral ? 'both' : draft.side === 'both' ? sideNow : draft.side;
 
   const add = async () => {
-    await service.logSet({
+    const logged = await service.logSet({
       date,
       dayKey,
       exercise,
@@ -108,6 +118,7 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
       note: draft.note.trim() || undefined,
     });
     adjusted.current = false; // the next set starts from a fresh suggestion
+    setFreshId(logged.id);
     onChanged();
   };
 
@@ -127,53 +138,55 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
         </span>
       </button>
 
-      {expanded && (
-        <div className="exercise-body">
-          <div className="prefs-row">
-            <Segmented small label="Unit" options={UNITS} value={unit} onChange={(u) => run(() => changePrefs({ unit: u }))} />
-            <button
-              type="button"
-              className={unilateral ? 'chip active' : 'chip'}
-              aria-pressed={unilateral}
-              onClick={() => run(() => changePrefs({ unilateral: !unilateral }))}
-            >
-              {unilateral && <CheckIcon size={16} />}
-              Unilateral
-            </button>
-            <button type="button" className="chip" onClick={onSwap}>
-              <SwapIcon size={16} />
-              Swap
-            </button>
-          </div>
+      <div className="collapse" aria-hidden={!expanded}>
+        {rendered && (
+          <div className="exercise-body">
+            <div className="prefs-row">
+              <Segmented small label="Unit" options={UNITS} value={unit} onChange={(u) => run(() => changePrefs({ unit: u }))} />
+              <button
+                type="button"
+                className={unilateral ? 'chip active' : 'chip'}
+                aria-pressed={unilateral}
+                onClick={() => run(() => changePrefs({ unilateral: !unilateral }))}
+              >
+                {unilateral && <CheckIcon size={16} />}
+                Unilateral
+              </button>
+              <button type="button" className="chip" onClick={onSwap}>
+                <SwapIcon size={16} />
+                Swap
+              </button>
+            </div>
 
-          <p className="prev">
-            {prev ? (
-              <>
-                <span className="prev-label">Last · {fmtDate(prev.date)}</span> {prev.sets.map(fmtSet).join(', ')}
-              </>
-            ) : (
-              'No previous session'
+            <p className="prev">
+              {prev ? (
+                <>
+                  <span className="prev-label">Last · {fmtDate(prev.date)}</span> {prev.sets.map(fmtSet).join(', ')}
+                </>
+              ) : (
+                'No previous session'
+              )}
+            </p>
+
+            <SetList sets={sets} unilateral={unilateral} freshId={freshId} prIds={prIds} onChanged={onChanged} onEditing={setEditing} />
+
+            {!editing && (
+              <SetForm
+                draft={draft}
+                unit={unit}
+                unilateral={unilateral}
+                submitLabel={`Add set ${nextSetLabel(sets, addSide)}`}
+                busy={busy}
+                onChange={(d) => {
+                  adjusted.current = true;
+                  setDraft(d);
+                }}
+                onSubmit={() => run(add)}
+              />
             )}
-          </p>
-
-          <SetList sets={sets} unilateral={unilateral} onChanged={onChanged} onEditing={setEditing} />
-
-          {!editing && (
-            <SetForm
-              draft={draft}
-              unit={unit}
-              unilateral={unilateral}
-              submitLabel={`Add set ${nextSetLabel(sets, addSide)}`}
-              busy={busy}
-              onChange={(d) => {
-                adjusted.current = true;
-                setDraft(d);
-              }}
-              onSubmit={() => run(add)}
-            />
-          )}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
     </section>
   );
 }

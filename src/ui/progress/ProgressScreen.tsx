@@ -83,7 +83,9 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
           <div className="group stats">
             {records.bestE1rm && (
               <div className="stat">
-                <span className="stat-label">Best est. 1RM</span>
+                <span className="stat-label">
+                  Best est. 1RM <span className="pr-badge">PR</span>
+                </span>
                 <span className="stat-value">
                   {shown(records.bestE1rm.e1rmKg)}
                   <small>{u}</small>
@@ -108,7 +110,7 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
             {/* Fills the second cell when a 1RM cannot be estimated, and is the only record without weight. */}
             {!(records.bestE1rm && records.heaviest) && (
               <div className="stat">
-                <span className="stat-label">Most reps</span>
+                <span className="stat-label">Most reps {!records.bestE1rm && <span className="pr-badge">PR</span>}</span>
                 <span className="stat-value">{records.mostReps.reps}</span>
                 <span className="stat-meta">
                   {records.mostReps.weightKg > 0 ? `${shown(records.mostReps.weightKg)}${u} · ` : ''}
@@ -130,6 +132,7 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
               <span className="legend-unit">{u}</span>
             </div>
             <LineChart
+              key={exercise}
               ariaLabel={`Top weight and estimated 1RM per session for ${exercise}`}
               labels={series.map((s) => fmtDate(s.date))}
               series={[
@@ -149,6 +152,7 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
               <span className="legend-item s1">Most reps in a set</span>
             </div>
             <LineChart
+              key={exercise}
               ariaLabel={`Most reps in a set per session for ${exercise}`}
               labels={series.map((s) => fmtDate(s.date))}
               series={[{ name: 'Reps', className: 'series-1', values: series.map((s) => s.topReps) }]}

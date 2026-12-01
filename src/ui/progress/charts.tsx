@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 /** Dependency-free responsive SVG charts; colors come from CSS variables so dark/light just work. */
 
 const W = 400;
@@ -59,15 +61,17 @@ export function LineChart({ labels, series, ariaLabel }: { labels: string[]; ser
   const n = labels.length;
   const xs = labels.map((_, i) => (n === 1 ? (M.l + W - M.r) / 2 : M.l + ((W - M.l - M.r) * i) / (n - 1)));
   const y = (v: number) => M.t + (H - M.t - M.b) * (1 - v / max);
+  // Lines draw themselves left to right the first time the chart is shown, then stay put.
+  const [drawn, setDrawn] = useState(false);
   return (
-    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel}>
+    <svg className={drawn ? 'chart' : 'chart drawing'} onAnimationEnd={(e) => e.animationName === 'dot-in' && setDrawn(true)} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel}>
       <Axes max={max} labels={labels} xs={xs} />
       {series.map((s) => {
         const points = s.values.flatMap((v, i) => (v === null ? [] : [{ x: xs[i], y: y(v) }]));
         const last = points[points.length - 1];
         return (
           <g key={s.name} className={s.className}>
-            <polyline className="chart-line" fill="none" points={points.map((p) => `${p.x},${p.y}`).join(' ')} />
+            <polyline className="chart-line" fill="none" pathLength={1} points={points.map((p) => `${p.x},${p.y}`).join(' ')} />
             {/* Only the latest point is marked; a dot per session turns a thin line into noise. */}
             {last && <circle className="chart-dot" cx={last.x} cy={last.y} r={3} />}
           </g>
@@ -83,8 +87,9 @@ export function BarChart({ labels, values, ariaLabel }: { labels: string[]; valu
   const slot = (W - M.l - M.r) / n;
   const bw = Math.min(20, slot * 0.6);
   const xs = labels.map((_, i) => M.l + slot * i + slot / 2);
+  const [drawn, setDrawn] = useState(false); // bars grow once, the first time the chart is shown
   return (
-    <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel}>
+    <svg className={drawn ? 'chart' : 'chart drawing'} onAnimationEnd={() => setDrawn(true)} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel}>
       <Axes max={max} labels={labels} xs={xs} />
       {values.map((v, i) => {
         const h = (H - M.t - M.b) * (v / max);

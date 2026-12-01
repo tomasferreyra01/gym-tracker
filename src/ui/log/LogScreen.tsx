@@ -37,6 +37,7 @@ export function LogScreen({ active, dataVersion }: Props) {
   const [title, setTitle] = useState('');
   const [exercises, setExercises] = useState<string[]>([]);
   const [daySets, setDaySets] = useState<SetEntry[]>([]);
+  const [prIds, setPrIds] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
   /** exercise just added or swapped in: scrolled into view once it is rendered */
   const [reveal, setReveal] = useState<string | null>(null);
@@ -58,10 +59,16 @@ export function LogScreen({ active, dataVersion }: Props) {
   const latest = useRef(0);
   const reload = useCallback(async () => {
     const request = ++latest.current;
-    const [session, sets, templates] = await Promise.all([workout.getSession(date, dayKey), workout.getDaySets(date), workout.getTemplates()]);
+    const [session, sets, templates, records] = await Promise.all([
+      workout.getSession(date, dayKey),
+      workout.getDaySets(date),
+      workout.getTemplates(),
+      workout.getRecordSetIds(),
+    ]);
     if (request !== latest.current) return; // a newer reload (other day/date) already took over
     setExercises(session);
     setDaySets(sets);
+    setPrIds(records);
     setTitle(templates.find((t) => t.dayKey === dayKey)?.title ?? '');
   }, [workout, date, dayKey]);
 
@@ -117,6 +124,7 @@ export function LogScreen({ active, dataVersion }: Props) {
             sets={daySets.filter((s) => normalizeName(s.exercise) === normalizeName(name))}
             expanded={same(open, name)}
             reveal={same(reveal, name)}
+            prIds={prIds}
             onToggle={() => {
               setReveal(null);
               setOpen(same(open, name) ? null : name);

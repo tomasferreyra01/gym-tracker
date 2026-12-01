@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { fmtNum, parseNum } from '../format';
 import { MinusIcon, PlusIcon } from './icons';
+import { animateOnce, EASE_OUT } from './motion';
 
 interface Props {
   label: string;
@@ -17,6 +18,15 @@ interface Props {
 /** Round −/+ buttons around a large value; tapping the value switches to a numeric-keyboard text input. */
 export function Stepper({ label, value, step, limit, integer = false, unit, onChange }: Props) {
   const [text, setText] = useState<string | null>(null);
+  const number = useRef<HTMLSpanElement>(null);
+  const shown = useRef(value);
+  // The new number slides in from the side the value moved to: up when it grew, down when it shrank.
+  useLayoutEffect(() => {
+    if (shown.current === value) return;
+    const offset = value > shown.current ? 8 : -8;
+    shown.current = value;
+    animateOnce(number.current, [{ transform: `translateY(${offset}px)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: EASE_OUT });
+  }, [value]);
 
   const commit = () => {
     const n = text === null ? undefined : parseNum(text);
@@ -31,7 +41,9 @@ export function Stepper({ label, value, step, limit, integer = false, unit, onCh
       </button>
       {text === null ? (
         <button type="button" className="step-value" aria-label={`Edit ${label}`} onClick={() => setText(fmtNum(value))}>
-          <span className="step-num">{fmtNum(value)}</span>
+          <span ref={number} className="step-num">
+            {fmtNum(value)}
+          </span>
           <span className="step-unit">{unit ?? label.toLowerCase()}</span>
         </button>
       ) : (

@@ -5,6 +5,7 @@ import { notices, useNotice } from './notices';
 import { attachSyncTriggers, createServices, ServicesContext, useSyncStatus, type Services } from './services';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { HistoryScreen } from './history/HistoryScreen';
+import { LogIcon } from './shared/icons';
 import { SyncIndicator } from './shared/SyncIndicator';
 import { TabBar, type Tab } from './TabBar';
 
@@ -101,6 +102,12 @@ function Shell({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
     <>
       <NoticeBanner />
       <main>
+        <p className="brand">
+          <LogIcon size={18} />
+          <span>
+            Gym <span className="brand-light">Tracker</span>
+          </span>
+        </p>
         <div {...pane('log')}>
           <LogScreen {...data('log')} />
         </div>
