@@ -40,6 +40,27 @@ Follow [apps-script/README.md](apps-script/README.md), then paste the URL and to
 **Settings** in the app. The Sheet is a read-only view of your data (one row per set); edits made
 in the Sheet are not synced back.
 
+## Security notes
+
+- **Sync secret.** The token is sent only in the body of HTTPS POST requests to
+  `script.google.com` (never in a URL) and is stored in the app's IndexedDB on the device. The
+  script validates every field it writes, caps request size and refuses tokens shorter than 24
+  characters. Details: [apps-script/README.md](apps-script/README.md).
+- **Content Security Policy.** The production build ships a `<meta>` CSP: scripts only from the
+  app itself, network only to the app's origin and the Apps Script hosts. It is injected at build
+  time (`vite.config.ts`), so `npm run dev` runs without it and `npm run preview` with it.
+- **Shared origin on GitHub Pages (accepted risk).** A project site lives at
+  `https://<user>.github.io/<repo>/`, and every other project site of the same user shares that
+  origin, and therefore its storage: a page under another repository of the same account could
+  read this app's data and token. Only publish code you trust on that account, or use a custom
+  domain to give the app its own origin.
+- **`npm audit`.** It reports moderate advisories in `glob`/`minimatch`, pulled in by
+  `workbox-build` through `vite-plugin-pwa`. They run only at build time on trusted input, none
+  ships to the browser (`npm audit --omit=dev` is clean), and the only fix on offer is a breaking
+  downgrade, so they are left until upstream updates.
+- **CI.** Actions in `.github/workflows/deploy.yml` are pinned to full commit SHAs and each job
+  gets only the permissions it needs.
+
 ## Data model
 
 One record per set (`src/workout/domain/types.ts`):

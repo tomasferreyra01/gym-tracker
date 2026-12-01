@@ -1,3 +1,4 @@
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -6,10 +7,45 @@ import { VitePWA } from 'vite-plugin-pwa';
 const rawBase = process.env.VITE_BASE || '/';
 const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 
+/**
+ * Content Security Policy for the built app, as a <meta> tag (GitHub Pages cannot send headers).
+ * - Scripts: only the app's own files. The build has no inline script (the service worker is
+ *   registered from registerSW.js), so an injected <script> or event handler cannot run.
+ * - Network: only this origin plus the Apps Script endpoint. Apps Script answers through a
+ *   redirect to script.googleusercontent.com and redirects are checked too, so both hosts are listed.
+ * - Styles allow inline attributes: React `style` props and some iOS layout workarounds need them.
+ * Build only: the dev server relies on inline scripts and a WebSocket for hot reload.
+ * `frame-ancestors` and `sandbox` are ignored in <meta> policies, so they are not listed.
+ */
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self' https://script.google.com https://script.googleusercontent.com",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+].join('; ');
+
+function contentSecurityPolicy(): Plugin {
+  return {
+    name: 'gym-tracker:csp',
+    apply: 'build',
+    transformIndexHtml: () => [
+      { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CONTENT_SECURITY_POLICY }, injectTo: 'head-prepend' },
+    ],
+  };
+}
+
 export default defineConfig({
   base,
   plugins: [
     react(),
+    contentSecurityPolicy(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['apple-touch-icon.png', 'icon.svg'],
