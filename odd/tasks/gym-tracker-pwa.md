@@ -59,7 +59,7 @@ Replace the "RUTINA GYM 2026.xlsx" weekly-matrix spreadsheet with a mobile-first
 - [x] T15 Decouple routines from weekdays: routine ids, editable weekly schedule, set.routineId migration, protocol v3. Route: delegated.
 - [x] T16 Weekly routine order: suggest the first routine of the weekly order not yet done this week (resets Monday); replaces the weekday→routine schedule. Route: delegated.
 - [x] T17 Sets planned for today editable per exercise (session plan); drop sets (protocol v4). Route: delegated.
-- [ ] T7 (deferred) Import historical xlsx data.
+- [x] T7 Import historical xlsx data (tools/import, run by the user). Route: delegated (read-only analysis, then writer in a separate worktree).
 
 ## Acceptance criteria
 - Logging a set takes a few taps; works offline; syncs when online.
@@ -226,3 +226,5 @@ Check on the iPhone that the Log opens Hamstring at the start of the week, that 
 
 ## Next step (after T17)
 Redeploy `Code.gs` as a new version of the existing deployment (protocol 4) and tap Sync now; on the iPhone check the − N + on the exercise row, "+ Drop" and a long drop chain in light and dark; then push `feat/planned-sets-dropsets`. T7 import stays deferred (a drop set in the xlsx maps to rows with `drop` 1..n under the main set's `setNumber`). Engram mirror of this document: pending (the writer did not write to memory).
+
+- 2026-12-01 T7: read-only analysis of the xlsx (2,227 parsed sets, 12 questions); the user accepted every proposed default. Importer `tools/import/` (parse.py, build.py, push.py, validate.mjs) on branch feat/xlsx-import, commit 013ccb0, merged here. Output `tools/import/out/` is git-ignored (personal data, public repo). Parent re-ran build + validate: 2073 records valid against Code.gs protocol 3, ids unique, idempotent. The user ran `push.py --send` from their own terminal (token via env, never in chat): 11 batches, applied 2073, skipped 0, rejected 0 — first real confirmation that the Apps Script works against Google. push.py checks `v == 3`; bump it if it is ever re-run against protocol 4+.
