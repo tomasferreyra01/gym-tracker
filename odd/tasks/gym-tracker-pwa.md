@@ -46,7 +46,7 @@ Replace the "RUTINA GYM 2026.xlsx" weekly-matrix spreadsheet with a mobile-first
 - [x] T1 Scaffold (Vite + React + TS + vitest + vite-plugin-pwa) + domain: SetEntry, unit conversion, stats (e1RM Epley, top set per session, weekly volume, PRs) with unit tests. Route: delegated.
 - [x] T2 Local persistence: IndexedDB repository, sync outbox store, day templates (seeded, editable), exercise catalog with autocomplete source. Route: delegated.
 - [x] T3 Logging UI: pick day (defaults to today), exercises prefilled with last session values, +/- steppers, add set, kg/lb toggle per exercise (remembered), unilateral toggle (left/right), swap/add exercise with autocomplete, edit/delete set. Route: delegated.
-- [ ] T4 Google Sheets sync: Apps Script (token-protected doGet list / doPost upsert+delete), client sync adapter (outbox flush on save/online/focus, pull+merge last-write-wins), settings screen (URL + token), sync status. Route: delegated.
+- [x] T4 Google Sheets sync: Apps Script (token-protected doGet list / doPost upsert+delete), client sync adapter (outbox flush on save/online/focus, pull+merge last-write-wins), settings screen (URL + token), sync status. Route: delegated.
 - [ ] T5 History + Progress UI: per-exercise charts (top weight and e1RM in kg over time), PR list, weekly volume. Route: delegated.
 - [ ] T6 PWA polish + deploy: manifest, icons, iOS meta/safe areas, GitHub Pages workflow, README with Apps Script + install setup. Route: delegated.
 - [ ] T7 (deferred) Import historical xlsx data.
@@ -61,6 +61,10 @@ Replace the "RUTINA GYM 2026.xlsx" weekly-matrix spreadsheet with a mobile-first
 - 2026-12-01: repo created at ~/Desktop/gym-tracker, branch feat/gym-tracker-pwa (initial commit a37a855).
 
 - T1 done, commit 51067c3: `npm test -- --run` 2 files / 18 tests passed; `npx tsc --noEmit` clean; `npm run build` OK (PWA sw generated). Domain in src/workout/domain (types, units, stats, dates, defaults).
+- T2 done, commit 23eb504; T3 done, commit 0f259bb (see git log).
+- T4 done, commit d44eac2 (route: delegated, single writer): `npm test -- --run` 9 files / 66 tests passed; `npx tsc --noEmit` clean; `npm run build` OK (PWA sw generated). Not verified: the Apps Script itself against real Google services (cannot be deployed from here; only its pure merge/row-mapping functions are unit-tested by evaluating `apps-script/Code.gs`), and the UI on a device.
+  - Files: `apps-script/Code.gs` + `apps-script/README.md` (user setup), `src/workout/application/syncService.ts`, `src/workout/infrastructure/appsScriptGateway.ts`, `src/ui/settings/SyncSettings.tsx`, `src/ui/shared/SyncIndicator.tsx`; IndexedDB schema bumped to v2 (`meta` store for sync config/cursor).
+  - Decisions: conflicts are last-write-wins on `updatedAt` (equal = no-op, so retries are idempotent); deletes are tombstones; the pull cursor is the server-stamped `syncedAt` column (not the client `updatedAt`) so clock skew between devices cannot hide rows; changing the Apps Script URL resets the cursor and re-queues every local set; the Sheet is a read-only view (manual edits there are not synced back).
 
 ## Next step
-T4 (Google Sheets sync) onward.
+T5 (History + Progress UI) and T6 (PWA polish + deploy). T6's root README should link to `apps-script/README.md`. User action pending for T4: deploy the Apps Script (see `apps-script/README.md`) and try a real sync from the phone.
