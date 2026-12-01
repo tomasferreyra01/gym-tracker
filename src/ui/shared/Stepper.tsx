@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { fmtNum, parseNum } from '../format';
+import { MinusIcon, PlusIcon } from './icons';
 
 interface Props {
   label: string;
@@ -12,7 +13,7 @@ interface Props {
 
 const clamp = (v: number, min: number) => Math.max(min, Math.round(v * 1000) / 1000);
 
-/** Big +/- buttons; tapping the value switches to a numeric-keyboard text input. */
+/** Round −/+ buttons around a large value; tapping the value switches to a numeric-keyboard text input. */
 export function Stepper({ label, value, step, min = 0, unit, onChange }: Props) {
   const [text, setText] = useState<string | null>(null);
 
@@ -23,33 +24,31 @@ export function Stepper({ label, value, step, min = 0, unit, onChange }: Props) 
   };
 
   return (
-    <div className="stepper">
-      <span className="stepper-label">{label}</span>
-      <div className="stepper-row">
-        <button type="button" className="step-btn" aria-label={`${label} minus`} onClick={() => onChange(clamp(value - step, min))}>
-          −
+    <div className="stepper" role="group" aria-label={label}>
+      <button type="button" className="step-btn" aria-label={`${label} minus`} onClick={() => onChange(clamp(value - step, min))}>
+        <MinusIcon />
+      </button>
+      {text === null ? (
+        <button type="button" className="step-value" aria-label={`Edit ${label}`} onClick={() => setText(fmtNum(value))}>
+          <span className="step-num">{fmtNum(value)}</span>
+          <span className="step-unit">{unit ?? label.toLowerCase()}</span>
         </button>
-        {text === null ? (
-          <button type="button" className="step-value" aria-label={`Edit ${label}`} onClick={() => setText(fmtNum(value))}>
-            {fmtNum(value)}
-            {unit && <small>{unit}</small>}
-          </button>
-        ) : (
-          <input
-            className="step-input"
-            autoFocus
-            inputMode="decimal"
-            value={text}
-            onFocus={(e) => e.target.select()}
-            onChange={(e) => setText(e.target.value)}
-            onBlur={commit}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-          />
-        )}
-        <button type="button" className="step-btn" aria-label={`${label} plus`} onClick={() => onChange(clamp(value + step, min))}>
-          +
-        </button>
-      </div>
+      ) : (
+        <input
+          className="step-input"
+          autoFocus
+          inputMode="decimal"
+          aria-label={label}
+          value={text}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+      )}
+      <button type="button" className="step-btn" aria-label={`${label} plus`} onClick={() => onChange(clamp(value + step, min))}>
+        <PlusIcon />
+      </button>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import type { WorkoutService } from '../../workout/application/workoutService';
 import type { DayKey, ExercisePrefs, SetEntry, Side, Unit } from '../../workout/domain/types';
 import { convertWeight, roundToStep, weightStep } from '../../workout/domain/units';
 import { fmtDate, fmtSet } from '../format';
+import { CheckIcon, ChevronRightIcon, SwapIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
 import { SetForm, type SetDraft } from './SetForm';
 
@@ -48,15 +49,12 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
     };
   }, [expanded, service, exercise, date]);
 
-  const nextSide = useCallback(
-    (): Side => {
-      if (!unilateral) return 'both';
-      const l = sets.filter((s) => s.side === 'left').length;
-      const r = sets.filter((s) => s.side === 'right').length;
-      return l <= r ? 'left' : 'right';
-    },
-    [sets, unilateral],
-  );
+  const nextSide = useCallback((): Side => {
+    if (!unilateral) return 'both';
+    const l = sets.filter((s) => s.side === 'left').length;
+    const r = sets.filter((s) => s.side === 'right').length;
+    return l <= r ? 'left' : 'right';
+  }, [sets, unilateral]);
 
   // Prefill the add form from the last set today, else last session, whenever the set count or side changes.
   const sideNow = nextSide();
@@ -115,10 +113,16 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
 
   return (
     <section className={expanded ? 'exercise open' : 'exercise'}>
-      <button type="button" className="exercise-head" aria-expanded={expanded} onClick={onToggle}>
+      <button type="button" className="row exercise-head" aria-expanded={expanded} onClick={onToggle}>
         <span className="exercise-name">{exercise}</span>
-        <span className="exercise-summary">{sets.length ? summary : ''}</span>
-        {sets.length > 0 && <span className="badge">{sets.length}</span>}
+        {sets.length > 0 && (
+          <span className="exercise-summary" aria-label={`${sets.length} ${sets.length === 1 ? 'set' : 'sets'} logged`}>
+            {summary}
+          </span>
+        )}
+        <span className="chevron">
+          <ChevronRightIcon size={18} />
+        </span>
       </button>
 
       {expanded && (
@@ -131,9 +135,11 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
               aria-pressed={unilateral}
               onClick={() => void changePrefs({ unilateral: !unilateral })}
             >
+              {unilateral && <CheckIcon size={16} />}
               Unilateral
             </button>
             <button type="button" className="chip" onClick={onSwap}>
+              <SwapIcon size={16} />
               Swap
             </button>
           </div>
@@ -141,48 +147,57 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
           <p className="prev">
             {prev ? (
               <>
-                <b>Last · {fmtDate(prev.date)}</b> {prev.sets.map(fmtSet).join(', ')}
+                <span className="prev-label">Last · {fmtDate(prev.date)}</span> {prev.sets.map(fmtSet).join(', ')}
               </>
             ) : (
               'No previous session'
             )}
           </p>
 
-          <ol className="set-list">
-            {sets.map((s) =>
-              editing?.id === s.id ? (
-                <li key={s.id} className="editing">
-                  <SetForm
-                    draft={editing.draft}
-                    unit={s.unit}
-                    unilateral={unilateral || s.side !== 'both'}
-                    submitLabel="Save"
-                    onChange={(d) => setEditing({ id: s.id, draft: d })}
-                    onSubmit={() => void saveEdit()}
-                    onDelete={() => void remove()}
-                    onCancel={() => setEditing(null)}
-                  />
-                </li>
-              ) : (
-                <li key={s.id}>
-                  <button
-                    type="button"
-                    className="set-row"
-                    onClick={() => setEditing({ id: s.id, draft: { weight: s.weight, reps: s.reps, side: s.side, rir: s.rir, note: s.note ?? '' } })}
-                  >
-                    <span className="set-no">{s.side === 'both' ? s.setNumber : `${s.side === 'left' ? 'L' : 'R'}${s.setNumber}`}</span>
-                    <span className="set-main">{fmtSet({ ...s, side: 'both' })}</span>
-                    <span className="set-meta">
-                      {s.rir !== undefined ? `RIR ${s.rir}` : ''} {s.note ?? ''}
-                    </span>
-                  </button>
-                </li>
-              ),
-            )}
-          </ol>
+          {sets.length > 0 && (
+            <ol className="set-list">
+              {sets.map((s) =>
+                editing?.id === s.id ? (
+                  <li key={s.id} className="editing">
+                    <SetForm
+                      draft={editing.draft}
+                      unit={s.unit}
+                      unilateral={unilateral || s.side !== 'both'}
+                      submitLabel="Save"
+                      onChange={(d) => setEditing({ id: s.id, draft: d })}
+                      onSubmit={() => void saveEdit()}
+                      onDelete={() => void remove()}
+                      onCancel={() => setEditing(null)}
+                    />
+                  </li>
+                ) : (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      className="set-row"
+                      onClick={() => setEditing({ id: s.id, draft: { weight: s.weight, reps: s.reps, side: s.side, rir: s.rir, note: s.note ?? '' } })}
+                    >
+                      <span className="set-no">{s.side === 'both' ? s.setNumber : `${s.side === 'left' ? 'L' : 'R'}${s.setNumber}`}</span>
+                      <span className="set-main">{fmtSet({ ...s, side: 'both' })}</span>
+                      <span className="set-meta">
+                        {s.rir !== undefined ? `RIR ${s.rir}` : ''} {s.note ?? ''}
+                      </span>
+                    </button>
+                  </li>
+                ),
+              )}
+            </ol>
+          )}
 
           {!editing && (
-            <SetForm draft={draft} unit={unit} unilateral={unilateral} submitLabel={`Add set ${sets.length + 1}`} onChange={setDraft} onSubmit={() => void add()} />
+            <SetForm
+              draft={draft}
+              unit={unit}
+              unilateral={unilateral}
+              submitLabel={`Add set ${sets.length + 1}`}
+              onChange={setDraft}
+              onSubmit={() => void add()}
+            />
           )}
         </div>
       )}

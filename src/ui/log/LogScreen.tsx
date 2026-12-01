@@ -4,11 +4,20 @@ import { DAY_KEYS, type DayKey, type SetEntry } from '../../workout/domain/types
 import { normalizeName } from '../../workout/domain/units';
 import { useServices } from '../services';
 import { ExercisePicker } from '../shared/ExercisePicker';
+import { PlusIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
 import { ExerciseSection } from './ExerciseSection';
 
 const DAY_LABELS: Record<DayKey, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri' };
 const DAY_OPTIONS = DAY_KEYS.map((k) => ({ value: k, label: DAY_LABELS[k] }));
+
+function fmtToday(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+}
+
+/** Template titles are stored upper-case ("PUSH"); a large title reads calmer in sentence case. */
+const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 
 type PickerMode = { kind: 'extra' } | { kind: 'swap'; from: string } | null;
 
@@ -24,11 +33,7 @@ export function LogScreen() {
   const [catalog, setCatalog] = useState<string[]>([]);
 
   const reload = useCallback(async () => {
-    const [session, sets, templates] = await Promise.all([
-      workout.getSession(date, dayKey),
-      workout.getDaySets(date),
-      workout.getTemplates(),
-    ]);
+    const [session, sets, templates] = await Promise.all([workout.getSession(date, dayKey), workout.getDaySets(date), workout.getTemplates()]);
     setExercises(session.exercises);
     setDaySets(sets);
     setTitle(templates.find((t) => t.dayKey === dayKey)?.title ?? '');
@@ -57,11 +62,22 @@ export function LogScreen() {
   return (
     <div className="screen">
       <header className="screen-head">
-        <h1>{title || 'Log'}</h1>
-        <Segmented label="Day" options={DAY_OPTIONS} value={dayKey} onChange={(k) => { setDayKey(k); setOpen(null); }} />
+        <p className="eyebrow">{fmtToday(date)}</p>
+        <h1>{title ? sentenceCase(title) : 'Log'}</h1>
       </header>
+      <div className="screen-bar">
+        <Segmented
+          label="Day"
+          options={DAY_OPTIONS}
+          value={dayKey}
+          onChange={(k) => {
+            setDayKey(k);
+            setOpen(null);
+          }}
+        />
+      </div>
 
-      <div className="exercise-list">
+      <div className="group exercise-list">
         {exercises.map((name) => (
           <ExerciseSection
             key={name}
@@ -78,9 +94,12 @@ export function LogScreen() {
         ))}
       </div>
 
-      <button type="button" className="add-exercise" onClick={() => void openPicker({ kind: 'extra' })}>
-        + Add exercise
-      </button>
+      <div className="group">
+        <button type="button" className="row add-exercise" onClick={() => void openPicker({ kind: 'extra' })}>
+          <PlusIcon size={20} />
+          Add exercise
+        </button>
+      </div>
 
       {picker && (
         <ExercisePicker

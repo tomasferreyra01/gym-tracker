@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { weightStep } from '../../workout/domain/units';
 import type { Side, Unit } from '../../workout/domain/types';
+import { PlusIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
 import { Stepper } from '../shared/Stepper';
 
@@ -27,10 +28,7 @@ const SIDES = [
   { value: 'left' as const, label: 'Left' },
   { value: 'right' as const, label: 'Right' },
 ];
-const RIRS = [
-  { value: -1, label: '–' },
-  ...[0, 1, 2, 3, 4].map((n) => ({ value: n, label: String(n) })),
-];
+const RIRS = [{ value: -1, label: '–' }, ...[0, 1, 2, 3, 4].map((n) => ({ value: n, label: String(n) }))];
 
 /** Presentational form shared by "add set" and "edit set". */
 export function SetForm({ draft, unit, unilateral, submitLabel, onChange, onSubmit, onDelete, onCancel }: Props) {
@@ -46,23 +44,13 @@ export function SetForm({ draft, unit, unilateral, submitLabel, onChange, onSubm
       </div>
       {more ? (
         <div className="more">
-          <Segmented
-            small
-            label="RIR"
-            options={RIRS}
-            value={draft.rir ?? -1}
-            onChange={(v) => patch({ rir: v < 0 ? undefined : v })}
-          />
-          <input
-            className="text-input"
-            placeholder="Note"
-            value={draft.note}
-            onChange={(e) => patch({ note: e.target.value })}
-          />
+          <Segmented small label="RIR" options={RIRS} value={draft.rir ?? -1} onChange={(v) => patch({ rir: v < 0 ? undefined : v })} />
+          <input className="text-input" placeholder="Note" value={draft.note} onChange={(e) => patch({ note: e.target.value })} />
         </div>
       ) : (
         <button type="button" className="ghost" onClick={() => setMore(true)}>
-          + RIR / note
+          <PlusIcon size={18} />
+          RIR / note
         </button>
       )}
       <div className="form-actions">

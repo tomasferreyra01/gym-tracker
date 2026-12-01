@@ -14,7 +14,7 @@ function niceMax(v: number): number {
   if (v <= 0) return 1;
   const pow = 10 ** Math.floor(Math.log10(v));
   const n = v / pow;
-  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * pow;
+  return ([1, 1.5, 2, 3, 4, 5, 8].find((step) => n <= step) ?? 10) * pow;
 }
 
 function fmtTick(n: number): string {
@@ -23,7 +23,11 @@ function fmtTick(n: number): string {
 
 function Axes({ max, labels, xs }: { max: number; labels: string[]; xs: number[] }) {
   const ticks = [0, 0.5, 1].map((f) => f * max);
+  const last = labels.length - 1;
   const every = Math.ceil(labels.length / 5);
+  // The newest label always shows; a regular tick too close to it is dropped so they never collide.
+  const shown = (i: number) => i === last || (i % every === 0 && last - i >= every);
+  const anchor = (i: number) => (last === 0 ? 'middle' : i === last ? 'end' : i === 0 ? 'start' : 'middle');
   return (
     <>
       {ticks.map((t) => {
@@ -38,8 +42,8 @@ function Axes({ max, labels, xs }: { max: number; labels: string[]; xs: number[]
         );
       })}
       {labels.map((l, i) =>
-        i % every === 0 || i === labels.length - 1 ? (
-          <text key={i} className="chart-tick" x={xs[i]} y={H - 7} textAnchor="middle">
+        shown(i) ? (
+          <text key={i} className="chart-tick" x={xs[i]} y={H - 7} textAnchor={anchor(i)}>
             {l}
           </text>
         ) : null,
@@ -60,9 +64,8 @@ export function LineChart({ labels, series, ariaLabel }: { labels: string[]; ser
       {series.map((s) => (
         <g key={s.name} className={s.className}>
           <polyline className="chart-line" fill="none" points={s.values.map((v, i) => `${xs[i]},${y(v)}`).join(' ')} />
-          {s.values.map((v, i) => (
-            <circle key={i} className="chart-dot" cx={xs[i]} cy={y(v)} r={3.5} />
-          ))}
+          {/* Only the latest point is marked; a dot per session turns a thin line into noise. */}
+          {n > 0 && <circle className="chart-dot" cx={xs[n - 1]} cy={y(s.values[n - 1])} r={3} />}
         </g>
       ))}
     </svg>
@@ -73,14 +76,14 @@ export function BarChart({ labels, values, ariaLabel }: { labels: string[]; valu
   const max = niceMax(Math.max(...values, 0) * 1.05);
   const n = labels.length;
   const slot = (W - M.l - M.r) / n;
-  const bw = Math.min(28, slot * 0.7);
+  const bw = Math.min(20, slot * 0.6);
   const xs = labels.map((_, i) => M.l + slot * i + slot / 2);
   return (
     <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel}>
       <Axes max={max} labels={labels} xs={xs} />
       {values.map((v, i) => {
         const h = (H - M.t - M.b) * (v / max);
-        return <rect key={i} className="chart-bar" x={xs[i] - bw / 2} y={H - M.b - h} width={bw} height={h} rx={3} />;
+        return <rect key={i} className={i === n - 1 ? 'chart-bar current' : 'chart-bar'} x={xs[i] - bw / 2} y={H - M.b - h} width={bw} height={h} rx={2} />;
       })}
     </svg>
   );

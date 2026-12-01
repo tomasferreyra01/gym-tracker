@@ -46,46 +46,48 @@ export function HistoryScreen() {
       <header className="screen-head">
         <h1>History</h1>
       </header>
-      {sessions === null && <p className="muted">Loading…</p>}
-      {sessions?.length === 0 && <p className="muted">No sets logged yet.</p>}
+      {sessions === null && <p className="empty">Loading…</p>}
+      {sessions?.length === 0 && <p className="empty">No sets logged yet.</p>}
       {sessions?.slice(0, shown).map((day) => (
-        <section key={day.date} className="card history-day">
-          <h2 className="history-date">
-            {fmtLongDate(day.date)} <span className="muted">· {DAY_TITLE[day.dayKey]}</span>
+        <section key={day.date} className="section">
+          <h2 className="section-label">
+            {fmtLongDate(day.date)} · {DAY_TITLE[day.dayKey]}
           </h2>
-          {day.exercises.map((ex) => (
-            <div key={ex.exercise} className="history-ex">
-              <h3>{ex.exercise}</h3>
-              <ol className="set-list">
-                {ex.sets.map((s) =>
-                  editing?.set.id === s.id ? (
-                    <li key={s.id} className="editing">
-                      <SetForm
-                        draft={editing.draft}
-                        unit={s.unit}
-                        unilateral={s.side !== 'both'}
-                        submitLabel="Save"
-                        onChange={(d) => setEditing({ set: s, draft: d })}
-                        onSubmit={() => void save()}
-                        onDelete={() => void remove()}
-                        onCancel={() => setEditing(null)}
-                      />
-                    </li>
-                  ) : (
-                    <li key={s.id}>
-                      <button type="button" className="set-row" onClick={() => setEditing({ set: s, draft: toDraft(s) })}>
-                        <span className="set-no">{s.side === 'both' ? s.setNumber : `${s.side === 'left' ? 'L' : 'R'}${s.setNumber}`}</span>
-                        <span className="set-main">{fmtSet({ ...s, side: 'both' })}</span>
-                        <span className="set-meta">
-                          {s.rir !== undefined ? `RIR ${s.rir}` : ''} {s.note ?? ''}
-                        </span>
-                      </button>
-                    </li>
-                  ),
-                )}
-              </ol>
-            </div>
-          ))}
+          <div className="group">
+            {day.exercises.map((ex) => (
+              <div key={ex.exercise} className="history-ex">
+                <h3>{ex.exercise}</h3>
+                <ol className="set-list">
+                  {ex.sets.map((s) =>
+                    editing?.set.id === s.id ? (
+                      <li key={s.id} className="editing">
+                        <SetForm
+                          draft={editing.draft}
+                          unit={s.unit}
+                          unilateral={s.side !== 'both'}
+                          submitLabel="Save"
+                          onChange={(d) => setEditing({ set: s, draft: d })}
+                          onSubmit={() => void save()}
+                          onDelete={() => void remove()}
+                          onCancel={() => setEditing(null)}
+                        />
+                      </li>
+                    ) : (
+                      <li key={s.id}>
+                        <button type="button" className="set-row" onClick={() => setEditing({ set: s, draft: toDraft(s) })}>
+                          <span className="set-no">{s.side === 'both' ? s.setNumber : `${s.side === 'left' ? 'L' : 'R'}${s.setNumber}`}</span>
+                          <span className="set-main">{fmtSet({ ...s, side: 'both' })}</span>
+                          <span className="set-meta">
+                            {s.rir !== undefined ? `RIR ${s.rir}` : ''} {s.note ?? ''}
+                          </span>
+                        </button>
+                      </li>
+                    ),
+                  )}
+                </ol>
+              </div>
+            ))}
+          </div>
         </section>
       ))}
       {sessions && sessions.length > shown && (

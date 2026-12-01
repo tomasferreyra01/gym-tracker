@@ -19,8 +19,8 @@ export default defineConfig({
         description: 'Log sets fast at the gym and track your progress.',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#0e0f12',
-        theme_color: '#0e0f12',
+        background_color: '#000000',
+        theme_color: '#000000',
         start_url: base,
         scope: base,
         icons: [

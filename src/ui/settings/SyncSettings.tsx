@@ -71,64 +71,72 @@ export function SyncSettings() {
   const statusLabel = status.phase === 'idle' && status.pending > 0 ? pendingLabel : PHASE_LABELS[status.phase];
 
   return (
-    <section className="card">
-      <h2>Google Sheets sync</h2>
-      <label className="field">
-        <span>Apps Script URL</span>
-        <input
-          className="text-input"
-          type="url"
-          inputMode="url"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          placeholder="https://script.google.com/macros/s/…/exec"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-        />
-      </label>
-      <label className="field">
-        <span>Token</span>
-        <input
-          className="text-input"
-          type="password"
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          placeholder="Same value as SYNC_TOKEN"
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-        />
-      </label>
+    <section className="section">
+      <h2 className="section-label">Google Sheets sync</h2>
+      <div className="group">
+        <label className="field">
+          <span>Apps Script URL</span>
+          <input
+            className="text-input"
+            type="url"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="https://script.google.com/macros/s/…/exec"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Token</span>
+          <input
+            className="text-input"
+            type="password"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="Same value as SYNC_TOKEN"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+          />
+        </label>
+      </div>
+      <button type="button" className="primary sync-save" disabled={busy || !dirty} onClick={onSave}>
+        Save
+      </button>
       <div className="form-actions">
         <button type="button" className="secondary" disabled={busy || !filled} onClick={onTest}>
           Test connection
         </button>
-        <button type="button" className="primary" disabled={busy || !dirty} onClick={onSave}>
-          Save
+        <button type="button" className="secondary" disabled={busy || !filled || status.phase === 'syncing'} onClick={onSync}>
+          Sync now
         </button>
       </div>
-      <button type="button" className="secondary sync-now" disabled={busy || !filled || status.phase === 'syncing'} onClick={onSync}>
-        Sync now
-      </button>
       {message && (
         <p className="muted sync-message" role="status">
           {message}
         </p>
       )}
-      <dl className="sync-status">
-        <dt>Status</dt>
-        <dd>{statusLabel}</dd>
-        <dt>Last sync</dt>
-        <dd>{status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString() : 'Never'}</dd>
-        <dt>Pending</dt>
-        <dd>{status.pending}</dd>
+      <dl className="group kv-list">
+        <div className="kv">
+          <dt>Status</dt>
+          <dd>{statusLabel}</dd>
+        </div>
+        <div className="kv">
+          <dt>Last sync</dt>
+          <dd>{status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString() : 'Never'}</dd>
+        </div>
+        <div className="kv">
+          <dt>Pending</dt>
+          <dd>{status.pending}</dd>
+        </div>
         {status.lastError && (
-          <>
+          <div className="kv">
             <dt>Last error</dt>
             <dd className="sync-error">{status.lastError}</dd>
-          </>
+          </div>
         )}
       </dl>
     </section>

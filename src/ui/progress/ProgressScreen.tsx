@@ -6,6 +6,7 @@ import { kgToLb } from '../../workout/domain/units';
 import { fmtDate, fmtNum } from '../format';
 import { useServices } from '../services';
 import { ExercisePicker } from '../shared/ExercisePicker';
+import { ChevronDownIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
 import { BarChart, LineChart } from './charts';
 
@@ -39,10 +40,7 @@ export default function ProgressScreen() {
   const conv = (kg: number) => (unit === 'kg' ? kg : kgToLb(kg));
   const series = useMemo(() => (sets && exercise ? exerciseSeries(sets, exercise) : []), [sets, exercise]);
   const records = useMemo(() => (sets && exercise ? exerciseRecords(sets, exercise) : undefined), [sets, exercise]);
-  const volume = useMemo(
-    () => (sets ? weeklyVolume(sets, scope === 'exercise' ? exercise : undefined).slice(-12) : []),
-    [sets, exercise, scope],
-  );
+  const volume = useMemo(() => (sets ? weeklyVolume(sets, scope === 'exercise' ? exercise : undefined).slice(-12) : []), [sets, exercise, scope]);
 
   if (!sets) return <p className="muted pad">Loading…</p>;
   if (!exercise) {
@@ -51,7 +49,7 @@ export default function ProgressScreen() {
         <header className="screen-head">
           <h1>Progress</h1>
         </header>
-        <p className="muted">Log a few sets and your charts will show up here.</p>
+        <p className="empty">Log a few sets to see your progress.</p>
       </div>
     );
   }
@@ -61,80 +59,96 @@ export default function ProgressScreen() {
     <div className="screen">
       <header className="screen-head">
         <h1>Progress</h1>
-        <button type="button" className="exercise-pick" onClick={() => setPicking(true)}>
-          <span>{exercise}</span>
-          <span className="muted" aria-hidden="true">
-            Change ▾
-          </span>
+      </header>
+      <div className="screen-bar">
+        <button type="button" className="exercise-pick" aria-label={`Exercise: ${exercise}. Change`} onClick={() => setPicking(true)}>
+          <span className="exercise-pick-name">{exercise}</span>
+          <ChevronDownIcon size={18} />
         </button>
         <Segmented small label="Unit" options={UNITS} value={unit} onChange={setUnit} />
-      </header>
+      </div>
 
-      <section className="card">
-        <h2>Strength over time</h2>
-        <div className="legend">
-          <span className="legend-item s1">Top weight ({u})</span>
-          <span className="legend-item s2">Est. 1RM ({u})</span>
-        </div>
-        <LineChart
-          ariaLabel={`Top weight and estimated 1RM per session for ${exercise}`}
-          labels={series.map((s) => fmtDate(s.date))}
-          series={[
-            { name: 'Top weight', className: 'series-1', values: series.map((s) => conv(s.topWeightKg)) },
-            { name: 'e1RM', className: 'series-2', values: series.map((s) => conv(s.e1rmKg)) },
-          ]}
-        />
-      </section>
+      {(records?.bestE1rm || records?.heaviest) && (
+        <section className="section">
+          <h2 className="section-label">Records</h2>
+          <div className="group stats">
+            {records.bestE1rm && (
+              <div className="stat">
+                <span className="stat-label">Best est. 1RM</span>
+                <span className="stat-value">
+                  {fmtNum(+conv(records.bestE1rm.e1rmKg).toFixed(1))}
+                  <small>{u}</small>
+                </span>
+                <span className="stat-meta">
+                  {fmtNum(+conv(records.bestE1rm.weightKg).toFixed(1))} × {records.bestE1rm.reps} · {fmtDate(records.bestE1rm.date)}
+                </span>
+              </div>
+            )}
+            {records.heaviest && (
+              <div className="stat">
+                <span className="stat-label">Heaviest</span>
+                <span className="stat-value">
+                  {fmtNum(+conv(records.heaviest.weightKg).toFixed(1))}
+                  <small>{u}</small>
+                </span>
+                <span className="stat-meta">
+                  × {records.heaviest.reps} · {fmtDate(records.heaviest.date)}
+                </span>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
-      <section className="card">
-        <h2>Records</h2>
-        <dl className="records">
-          {records?.bestE1rm && (
-            <>
-              <dt>Best est. 1RM</dt>
-              <dd>
-                {fmtNum(+conv(records.bestE1rm.e1rmKg).toFixed(1))}
-                {u} <span className="muted">{fmtNum(+conv(records.bestE1rm.weightKg).toFixed(1))}×{records.bestE1rm.reps} · {fmtDate(records.bestE1rm.date)}</span>
-              </dd>
-            </>
-          )}
-          {records?.heaviest && (
-            <>
-              <dt>Heaviest</dt>
-              <dd>
-                {fmtNum(+conv(records.heaviest.weightKg).toFixed(1))}
-                {u} × {records.heaviest.reps} <span className="muted">{fmtDate(records.heaviest.date)}</span>
-              </dd>
-            </>
-          )}
-        </dl>
-        {records && records.repsAtWeight.length > 0 && (
-          <>
-            <h3>Most reps at a weight</h3>
-            <ul className="records-list">
-              {records.repsAtWeight.slice(0, 6).map((r) => (
-                <li key={r.weightKg}>
-                  <b>{fmtNum(+conv(r.weightKg).toFixed(1))}{u}</b> × {r.reps} <span className="muted">{fmtDate(r.date)}</span>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
-
-      <section className="card">
-        <h2>Weekly volume ({u} × reps)</h2>
-        <Segmented small label="Volume scope" options={SCOPES} value={scope} onChange={setScope} />
-        {volume.length ? (
-          <BarChart
-            ariaLabel="Weekly training volume"
-            labels={volume.map((v) => fmtDate(v.weekStart))}
-            values={volume.map((v) => conv(v.volumeKg))}
+      <section className="section">
+        <h2 className="section-label">Strength over time</h2>
+        <div className="group chart-group">
+          <div className="legend">
+            <span className="legend-item s1">Top weight</span>
+            <span className="legend-item s2">Est. 1RM</span>
+            <span className="legend-unit">{u}</span>
+          </div>
+          <LineChart
+            ariaLabel={`Top weight and estimated 1RM per session for ${exercise}`}
+            labels={series.map((s) => fmtDate(s.date))}
+            series={[
+              { name: 'Top weight', className: 'series-1', values: series.map((s) => conv(s.topWeightKg)) },
+              { name: 'e1RM', className: 'series-2', values: series.map((s) => conv(s.e1rmKg)) },
+            ]}
           />
-        ) : (
-          <p className="muted">No volume yet.</p>
-        )}
-        <p className="muted chart-note">Last {volume.length} weeks, weeks start on Monday.</p>
+        </div>
+      </section>
+
+      {records && records.repsAtWeight.length > 0 && (
+        <section className="section">
+          <h2 className="section-label">Most reps at a weight</h2>
+          <dl className="group kv-list">
+            {records.repsAtWeight.slice(0, 6).map((r) => (
+              <div className="kv" key={r.weightKg}>
+                <dt>
+                  {fmtNum(+conv(r.weightKg).toFixed(1))}
+                  {u} × {r.reps}
+                </dt>
+                <dd>{fmtDate(r.date)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+
+      <section className="section">
+        <h2 className="section-label">Weekly volume</h2>
+        <Segmented small label="Volume scope" options={SCOPES} value={scope} onChange={setScope} />
+        <div className="group chart-group">
+          {volume.length ? (
+            <BarChart ariaLabel="Weekly training volume" labels={volume.map((v) => fmtDate(v.weekStart))} values={volume.map((v) => conv(v.volumeKg))} />
+          ) : (
+            <p className="empty">No volume yet.</p>
+          )}
+        </div>
+        <p className="section-note">
+          {u} × reps · last {volume.length} weeks · weeks start on Monday
+        </p>
       </section>
 
       {picking && (
