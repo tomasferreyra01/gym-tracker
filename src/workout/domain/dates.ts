@@ -18,12 +18,15 @@ export function msUntilNextLocalDay(now: Date = new Date()): number {
   return Math.max(1, next.getTime() - now.getTime());
 }
 
-const BY_JS_DAY: Record<number, DayKey> = { 1: 'mon', 2: 'tue', 3: 'wed', 4: 'thu', 5: 'fri' };
+const BY_JS_DAY: readonly DayKey[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
-/** Weekday key for today; weekends fall back to Monday's template. */
+/** The weekday of a date. */
 export function dayKeyFor(d: Date = new Date()): DayKey {
-  return BY_JS_DAY[d.getDay()] ?? 'mon';
+  return BY_JS_DAY[d.getDay()];
 }
+
+/** The weekday of a YYYY-MM-DD date. */
+export const dayKeyOf = (date: string): DayKey => dayKeyFor(fromLocalDate(date));
 
 /** The local date `days` after (or, negative, before) a YYYY-MM-DD date. */
 export function addDays(date: string, days: number): string {

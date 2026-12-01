@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Dashboard } from '../../workout/domain/dashboard';
-import { dayKeyFor, fromLocalDate } from '../../workout/domain/dates';
-import { DAY_KEYS, type DayKey, type SetEntry } from '../../workout/domain/types';
+import { fromLocalDate } from '../../workout/domain/dates';
+import type { Routine, RoutineId, SetEntry } from '../../workout/domain/types';
 import { normalizeName } from '../../workout/domain/units';
-import { sentenceCase } from '../format';
+import { routineTitle } from '../format';
 import { useServices } from '../services';
 import { useToday } from '../useToday';
 import { ExercisePicker } from '../shared/ExercisePicker';
@@ -11,9 +11,6 @@ import { PlusIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
 import { ExerciseSection } from './ExerciseSection';
 import { TodayHero } from './TodayHero';
-
-const DAY_LABELS: Record<DayKey, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri' };
-const DAY_OPTIONS = DAY_KEYS.map((k) => ({ value: k, label: DAY_LABELS[k] }));
 
 function fmtToday(date: string): string {
   return fromLocalDate(date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
@@ -35,10 +32,10 @@ interface Props {
 export function LogScreen({ active, dataVersion }: Props) {
   const { workout } = useServices();
   const date = useToday();
-  // The day template in use, remembered per date: a new date starts from its own default again.
-  const [choice, setChoice] = useState<{ date: string; dayKey: DayKey } | null>(null);
-  const dayKey = choice?.date === date ? choice.dayKey : dayKeyFor(fromLocalDate(date));
-  const [title, setTitle] = useState('');
+  // The routine picked by hand, remembered per date: a new date starts from its own default again.
+  const [choice, setChoice] = useState<{ date: string; routineId: RoutineId } | null>(null);
+  const [routines, setRoutines] = useState<Routine[]>([]);
+  const [routineId, setRoutineId] = useState<RoutineId | null>(null);
   const [exercises, setExercises] = useState<string[]>([]);
   const [daySets, setDaySets] = useState<SetEntry[]>([]);
   const [prIds, setPrIds] = useState<ReadonlySet<string>>(new Set());
@@ -49,30 +46,22 @@ export function LogScreen({ active, dataVersion }: Props) {
   const [picker, setPicker] = useState<PickerMode>(null);
   const [catalog, setCatalog] = useState<string[]>([]);
 
-  // Default for a date: the day already being logged (app relaunched mid-session), else the weekday.
-  useEffect(() => {
-    let live = true;
-    void workout.getDaySets(date).then((sets) => {
-      const logged = sets.reduce<SetEntry | undefined>((last, s) => (!last || s.createdAt > last.createdAt ? s : last), undefined);
-      if (live) setChoice((c) => (c?.date === date ? c : { date, dayKey: logged?.dayKey ?? dayKeyFor(fromLocalDate(date)) }));
-    });
-    return () => {
-      live = false;
-    };
-  }, [workout, date]);
-
   const latest = useRef(0);
   const reload = useCallback(async () => {
     const request = ++latest.current;
-    const [session, sets, templates] = await Promise.all([workout.getSession(date, dayKey), workout.getDaySets(date), workout.getTemplates()]);
-    const { prIds: records, ...dashboard } = await workout.getDashboard(date, dayKey, session);
-    if (request !== latest.current) return; // a newer reload (other day/date) already took over
+    const plan = await workout.getDayPlan(date);
+    // Default: the routine already being logged today, else the one planned for the weekday.
+    const picked = choice?.date === date && plan.routines.some((r) => r.id === choice.routineId) ? choice.routineId : plan.routineId;
+    const [session, sets] = await Promise.all([picked ? workout.getSession(date, picked) : [], workout.getDaySets(date)]);
+    const { prIds: records, ...dashboard } = picked ? await workout.getDashboard(date, picked, session) : { ...EMPTY, prIds: new Set<string>() };
+    if (request !== latest.current) return; // a newer reload (other routine/date) already took over
+    setRoutines(plan.routines);
+    setRoutineId(picked);
     setExercises(session);
     setDaySets(sets);
     setPrIds(records);
     setBoard(dashboard);
-    setTitle(templates.find((t) => t.dayKey === dayKey)?.title ?? '');
-  }, [workout, date, dayKey]);
+  }, [workout, date, choice]);
 
   useEffect(() => {
     if (active) void reload();
@@ -86,32 +75,33 @@ export function LogScreen({ active, dataVersion }: Props) {
   const onPick = async (raw: string) => {
     const mode = picker;
     setPicker(null);
-    if (!mode) return;
+    if (!mode || !routineId) return;
     const name = await workout.canonicalName(raw);
-    if (mode.kind === 'swap') await workout.swapExercise(date, dayKey, mode.from, name);
-    else await workout.addExtraExercise(date, dayKey, name);
+    if (mode.kind === 'swap') await workout.swapExercise(date, routineId, mode.from, name);
+    else await workout.addExtraExercise(date, routineId, name);
     await reload();
     // The list may spell it differently (an exercise already shown, typed without its accent).
     setOpen(name);
     setReveal(name);
   };
 
+  const title = routines.find((r) => r.id === routineId)?.title;
   const cards = useMemo(() => new Map(board.cards.map((c) => [normalizeName(c.exercise), c])), [board]);
 
   return (
     <div className="screen">
       <header className="screen-head">
         <p className="eyebrow">{fmtToday(date)}</p>
-        <h1>{title ? sentenceCase(title) : 'Log'}</h1>
+        <h1>{title ? routineTitle(title) : 'Log'}</h1>
       </header>
       <TodayHero summary={board.summary} active={active} />
       <div className="screen-bar">
         <Segmented
-          label="Day"
-          options={DAY_OPTIONS}
-          value={dayKey}
-          onChange={(k) => {
-            setChoice({ date, dayKey: k });
+          label="Routine"
+          options={routines.map((r) => ({ value: r.id, label: routineTitle(r.title) }))}
+          value={routineId ?? undefined}
+          onChange={(id) => {
+            setChoice({ date, routineId: id });
             setOpen(null);
             setReveal(null);
           }}
@@ -119,12 +109,12 @@ export function LogScreen({ active, dataVersion }: Props) {
       </div>
 
       <div className="exercise-list">
-        {exercises.map((name) => (
+        {routineId !== null && exercises.map((name) => (
           <ExerciseSection
             key={name}
             service={workout}
             date={date}
-            dayKey={dayKey}
+            routineId={routineId}
             exercise={name}
             sets={daySets.filter((s) => normalizeName(s.exercise) === normalizeName(name))}
             expanded={same(open, name)}

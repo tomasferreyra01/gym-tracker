@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { addExercise, addToPlan, emptyPlan, moveExercise, removeExercise, removeFromPlan, resolveSessionExercises, swapInPlan } from './templates';
 import { makeSet } from './testUtils';
-import type { DayTemplate } from './types';
+import type { Routine } from './types';
 
-const t: DayTemplate = { dayKey: 'mon', title: 'PUSH', exercises: ['A', 'B', 'C'] };
+const t: Routine = { id: 'push', title: 'PUSH', exercises: ['A', 'B', 'C'] };
 
 describe('template editing', () => {
   it('adds, ignoring blanks and accent/case duplicates', () => {
@@ -22,7 +22,7 @@ describe('template editing', () => {
 });
 
 describe('session plan', () => {
-  const plan0 = emptyPlan('2026-01-05', 'mon');
+  const plan0 = emptyPlan('2026-01-05', 'push');
   it('swap puts the replacement where the original was', () => {
     const plan = swapInPlan(plan0, 'B', 'X');
     expect(resolveSessionExercises(t, plan, [])).toEqual(['A', 'X', 'C']); // used to be A, C, X

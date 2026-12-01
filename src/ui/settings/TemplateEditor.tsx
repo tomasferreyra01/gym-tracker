@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { addExercise, moveExercise, removeExercise } from '../../workout/domain/templates';
-import { DAY_KEYS, type DayKey, type DayTemplate } from '../../workout/domain/types';
+import type { Routine, RoutineId } from '../../workout/domain/types';
+import { routineTitle } from '../format';
 import { useServices } from '../services';
 import { ExercisePicker } from '../shared/ExercisePicker';
 import { ArrowDownIcon, ArrowUpIcon, CloseIcon } from '../shared/icons';
@@ -8,34 +9,33 @@ import { Segmented } from '../shared/Segmented';
 import { useConfirm } from '../shared/useConfirm';
 import { notices } from '../notices';
 
-const DAY_OPTIONS = DAY_KEYS.map((k) => ({ value: k, label: k[0].toUpperCase() + k.slice(1) }));
-
 /** Minimal editor for the default day templates: reorder, remove, add (with autocomplete), reset. */
 export function TemplateEditor() {
   const { workout } = useServices();
-  const [templates, setTemplates] = useState<DayTemplate[]>([]);
-  const [day, setDay] = useState<DayKey>('mon');
+  const [templates, setTemplates] = useState<Routine[]>([]);
+  const [day, setDay] = useState<RoutineId | null>(null);
   const [catalog, setCatalog] = useState<string[] | null>(null);
 
   useEffect(() => {
-    void workout.getTemplates().then(setTemplates);
+    void workout.getRoutines().then(setTemplates);
   }, [workout]);
 
-  const current = templates.find((t) => t.dayKey === day);
+  const current = templates.find((t) => t.id === day) ?? templates[0];
 
   const update = useCallback(
-    async (next: DayTemplate) => {
-      setTemplates((all) => all.map((t) => (t.dayKey === next.dayKey ? next : t)));
-      await workout.saveTemplate(next);
+    async (next: Routine) => {
+      setTemplates((all) => all.map((t) => (t.id === next.id ? next : t)));
+      await workout.saveRoutine(next);
     },
     [workout],
   );
 
   // `reset` already stores the defaults: only the list on screen needs replacing.
   const reset = useConfirm(() => {
+    if (!current) return;
     workout
-      .resetTemplate(day)
-      .then((fresh) => setTemplates((all) => all.map((t) => (t.dayKey === fresh.dayKey ? fresh : t))))
+      .resetRoutine(current.id)
+      .then((fresh) => fresh && setTemplates((all) => all.map((t) => (t.id === fresh.id ? fresh : t))))
       .catch(notices.reportError);
   });
 
@@ -46,8 +46,8 @@ export function TemplateEditor() {
       <h2 className="section-label">Day templates</h2>
       <Segmented
         label="Day"
-        options={DAY_OPTIONS}
-        value={day}
+        options={templates.map((t) => ({ value: t.id, label: routineTitle(t.title) }))}
+        value={current.id}
         onChange={(d) => {
           reset.cancel();
           setDay(d);

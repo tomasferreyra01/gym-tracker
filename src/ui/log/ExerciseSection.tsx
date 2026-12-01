@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { WorkoutService } from '../../workout/application/workoutService';
 import { compareSets, type ExerciseCard } from '../../workout/domain/dashboard';
 import { nextSetLabel } from '../../workout/domain/sets';
-import type { DayKey, ExercisePrefs, SetEntry, Side, Unit } from '../../workout/domain/types';
+import type { ExercisePrefs, RoutineId, SetEntry, Side, Unit } from '../../workout/domain/types';
 import { convertRounded } from '../../workout/domain/units';
 import { fmtDate, fmtNum, fmtSet } from '../format';
 import { CheckIcon, ChevronRightIcon, SwapIcon } from '../shared/icons';
@@ -19,7 +19,7 @@ import { SetList } from './SetList';
 interface Props {
   service: WorkoutService;
   date: string;
-  dayKey: DayKey;
+  routineId: RoutineId;
   exercise: string;
   sets: SetEntry[];
   expanded: boolean;
@@ -49,7 +49,7 @@ function nextSide(sets: SetEntry[], unilateral: boolean): Side {
 }
 
 /** Container for one exercise: owns prefs, previous-session reference and the add draft. */
-export function ExerciseSection({ service, date, dayKey, exercise, sets, expanded, reveal = false, prIds, card, onToggle, onSwap, onChanged }: Props) {
+export function ExerciseSection({ service, date, routineId, exercise, sets, expanded, reveal = false, prIds, card, onToggle, onSwap, onChanged }: Props) {
   const [prefs, setPrefs] = useState<ExercisePrefs | null>(null);
   const [prev, setPrev] = useState<{ date: string; sets: SetEntry[] } | undefined>();
   const [draft, setDraft] = useState<SetDraft>(FALLBACK);
@@ -117,7 +117,7 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
   const add = async () => {
     const logged = await service.logSet({
       date,
-      dayKey,
+      routineId,
       exercise,
       side: addSide,
       weight: draft.weight,

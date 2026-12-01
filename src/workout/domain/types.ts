@@ -1,5 +1,11 @@
-export type DayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri';
-export const DAY_KEYS: readonly DayKey[] = ['mon', 'tue', 'wed', 'thu', 'fri'];
+/** A weekday. It says when something happened or is scheduled, never which routine it is. */
+export type DayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+export const DAY_KEYS: readonly DayKey[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+/** Identity of a routine: `push`, `pull`… for the seeded ones, a generated slug for the rest. */
+export type RoutineId = string;
+/** What a routine id may look like, here and in the Sheet (see `invalidField` in Code.gs). */
+export const ROUTINE_ID_PATTERN = /^[a-z0-9-]{1,40}$/;
 
 export type Unit = 'kg' | 'lb';
 export type Side = 'both' | 'left' | 'right';
@@ -9,7 +15,10 @@ export interface SetEntry {
   id: string;
   /** YYYY-MM-DD (local date) */
   date: string;
+  /** the weekday of `date`; kept for the Sheet and the calendar, it never selects a routine */
   dayKey: DayKey;
+  /** the routine the set was logged under: what "the previous session" is matched on */
+  routineId: RoutineId;
   exercise: string;
   setNumber: number;
   side: Side;
@@ -23,11 +32,15 @@ export interface SetEntry {
   deleted?: boolean;
 }
 
-export interface DayTemplate {
-  dayKey: DayKey;
+/** A named list of exercises (Push, Pull…). Which weekday it is done on is the schedule's business. */
+export interface Routine {
+  id: RoutineId;
   title: string;
   exercises: string[];
 }
+
+/** The routine planned for each weekday; null is a rest day. Kept on the device, not synced. */
+export type WeekSchedule = Record<DayKey, RoutineId | null>;
 
 export interface ExercisePrefs {
   /** normalized exercise key */

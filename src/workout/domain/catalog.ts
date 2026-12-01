@@ -1,8 +1,8 @@
 import { normalizeName } from './units';
-import type { DayTemplate, SetEntry } from './types';
+import type { Routine, SetEntry } from './types';
 
 /** Distinct exercise names (templates first, then logged), de-duplicated by normalized form. */
-export function buildCatalog(templates: DayTemplate[], sets: SetEntry[]): string[] {
+export function buildCatalog(templates: Routine[], sets: SetEntry[]): string[] {
   const seen = new Map<string, string>();
   const add = (name: string) => {
     const clean = name.trim();

@@ -1,6 +1,8 @@
 import { SyncError, type PullResult, type PushResult, type RejectedChange, type SyncConfig, type SyncGateway, type SyncOp } from '../application/ports';
 import { syncUrlProblem } from '../application/syncUrl';
-import { DAY_KEYS, type DayKey, type SetEntry, type Side, type Unit } from '../domain/types';
+import { dayKeyOf } from '../domain/dates';
+import { legacyRoutineId } from '../domain/schedule';
+import { DAY_KEYS, ROUTINE_ID_PATTERN, type DayKey, type RoutineId, type SetEntry, type Side, type Unit } from '../domain/types';
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -8,20 +10,37 @@ const SIDES: readonly Side[] = ['both', 'left', 'right'];
 const UNITS: readonly Unit[] = ['kg', 'lb'];
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+/**
+ * The weekday and routine of a remote record. A row written before protocol 3 has no `routineId`
+ * and its `dayKey` names the routine it was logged under (Monday = Push…): it gets that routine,
+ * and the weekday is read from its date. Undefined when the row cannot be placed.
+ */
+function remoteRoutine(r: Record<string, unknown>, date: string): { dayKey: DayKey; routineId: RoutineId } | undefined {
+  if (r.routineId === undefined || r.routineId === null || r.routineId === '') {
+    const routineId = legacyRoutineId(r.dayKey);
+    const dayKey = dayKeyOf(date) as DayKey | undefined;
+    return routineId && dayKey ? { dayKey, routineId } : undefined;
+  }
+  if (typeof r.routineId !== 'string' || !ROUTINE_ID_PATTERN.test(r.routineId)) return undefined;
+  return DAY_KEYS.includes(r.dayKey as DayKey) ? { dayKey: r.dayKey as DayKey, routineId: r.routineId } : undefined;
+}
+
 /** Validates a record coming from the Sheet; anything malformed (hand-edited rows) is dropped. */
 export function parseRemoteSet(raw: unknown): SetEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (typeof r.id !== 'string' || !r.id) return null;
   if (typeof r.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) return null;
-  if (!DAY_KEYS.includes(r.dayKey as DayKey)) return null;
+  const placed = remoteRoutine(r, r.date);
+  if (!placed) return null;
   if (typeof r.exercise !== 'string' || !r.exercise.trim()) return null;
   if (!SIDES.includes(r.side as Side) || !UNITS.includes(r.unit as Unit)) return null;
   if (!isNum(r.setNumber) || !isNum(r.weight) || !isNum(r.reps) || !isNum(r.createdAt) || !isNum(r.updatedAt)) return null;
   return {
     id: r.id,
     date: r.date,
-    dayKey: r.dayKey as DayKey,
+    dayKey: placed.dayKey,
+    routineId: placed.routineId,
     exercise: r.exercise,
     setNumber: r.setNumber,
     side: r.side as Side,
@@ -43,7 +62,7 @@ function parseSets(raw: unknown): { sets: SetEntry[]; dropped: number } {
 }
 
 /** Must match PROTOCOL_VERSION in apps-script/Code.gs. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 const OUTDATED_SCRIPT =
   'The Apps Script is out of date: paste the current Code.gs and deploy it as a new version (see apps-script/README.md)';

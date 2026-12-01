@@ -83,7 +83,8 @@ red = error (details in Settings).
 
 | Column | Meaning |
 | --- | --- |
-| `date`, `dayKey` | Training date (YYYY-MM-DD) and day (mon…fri) |
+| `date`, `dayKey` | Training date (YYYY-MM-DD) and its weekday (mon…sun) |
+| `routineId` | The routine the set belongs to (`push`, `pull`, `squat`, `upper`, `hamstring`, or one you created) |
 | `exercise`, `setNumber`, `side` | Exercise, set number, `both` / `left` / `right` |
 | `weight`, `unit`, `reps`, `rir`, `note` | What you logged |
 | `deleted` | `TRUE` when the set was deleted in the app (the row is kept on purpose) |
@@ -94,7 +95,7 @@ Tips:
 - Treat the `sets` tab as **read-only**. Edits made directly in the Sheet are not picked up by
   the app and can be overwritten. Change or delete sets in the app instead.
 - Sorting, filtering, reordering columns and adding your own columns to the right are fine (formulas in them are kept when the app updates a row).
-- Do your analysis in **another tab** (pivot tables, charts, `=QUERY(sets!A:O, …)`), and filter
+- Do your analysis in **another tab** (pivot tables, charts, `=QUERY(sets!A:P, …)`), and filter
   out rows where `deleted` is `TRUE`.
 - Do not rename the `sets` tab or the header cells.
 
@@ -115,9 +116,30 @@ Do **not** use "New deployment" for updates: that creates a different URL, and y
 paste the new one into the app. Saving the code alone is not enough either — the `/exec` URL
 keeps running the last deployed version.
 
+### Upgrading to protocol version 3 (routines)
+
+The app no longer treats the weekday as the routine: every set now carries a `routineId`, and
+`dayKey` is just the weekday of its date. The script has to be updated once, as described above
+(paste the new `Code.gs`, **Manage deployments → Edit → New version → Deploy**, then
+**Settings → Sync now** in the app). What happens then:
+
+- The first push adds a `routineId` column at the right end of the `sets` tab (new sheets get it
+  next to `dayKey`). You can drag it wherever you like: columns are found by their header.
+- The app sends every set again, once, to fill that column. Rows written before the change get
+  the routine their day meant back then: `mon` → `push`, `tue` → `pull`, `wed` → `squat`,
+  `thu` → `upper`, `fri` → `hamstring`. With many sets this takes a few sync rounds.
+- `dayKey` is corrected to the real weekday of `date` (it used to hold the routine's day, so a
+  Saturday session read `mon`). Saturdays and Sundays are now valid values.
+- Your weekly schedule (which routine on which day) is a setting of the app on each device; it
+  is not stored in the Sheet.
+
+If you built formulas on `dayKey` to tell routines apart, point them at `routineId` instead.
+Until the script is updated the app shows `The Apps Script is out of date` and keeps the sets
+on the phone; nothing is lost.
+
 ### Upgrading from the first version of the script
 
-The current script (protocol version 2) differs from the first one in ways you will notice:
+Protocol version 2 and later differ from the first script in ways you will notice:
 
 - Everything goes through POST. The first script served pulls with GET and the token in the
   URL; the current app no longer does that, so the old script must be replaced as described

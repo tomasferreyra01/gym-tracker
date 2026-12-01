@@ -15,8 +15,13 @@ export function fmtDate(date: string): string {
   return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-/** Template titles are stored upper-case ("PUSH"); headings read calmer in sentence case. */
 export const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+
+/**
+ * A routine title for display. The seeded ones are stored upper-case ("PUSH") and read calmer in
+ * sentence case; a title the user typed with its own capitals ("Upper A") is shown as typed.
+ */
+export const routineTitle = (title: string) => (title === title.toUpperCase() ? sentenceCase(title) : title);
 
 const PLAIN_NUMBER = /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/;
 

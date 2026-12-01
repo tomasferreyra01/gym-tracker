@@ -6,7 +6,9 @@ import {
   swapInPlan,
   type SessionPlan,
 } from '../domain/templates';
-import type { DayKey, DayTemplate, ExercisePrefs, Side, SetEntry, Unit } from '../domain/types';
+import type { ExercisePrefs, Routine, RoutineId, Side, SetEntry, Unit, WeekSchedule } from '../domain/types';
+import { dayKeyOf } from '../domain/dates';
+import { cleanRoutineTitle, defaultRoutine, newRoutineId, nextScheduled, unschedule, type UpcomingRoutine } from '../domain/schedule';
 import { buildDashboard, type Dashboard } from '../domain/dashboard';
 import { bySetOrder } from '../domain/sets';
 import { prSetIds } from '../domain/stats';
@@ -20,7 +22,8 @@ export interface WorkoutDeps {
 
 export interface LogSetInput {
   date: string;
-  dayKey: DayKey;
+  /** the routine being logged; the weekday is derived from `date` */
+  routineId: RoutineId;
   exercise: string;
   side: Side;
   weight: number;
@@ -58,7 +61,7 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
     return { date, sets };
   }
 
-  const planFor = async (date: string, dayKey: DayKey): Promise<SessionPlan> => (await ports.plans.get(date, dayKey)) ?? emptyPlan(date, dayKey);
+  const planFor = async (date: string, routineId: RoutineId): Promise<SessionPlan> => (await ports.plans.get(date, routineId)) ?? emptyPlan(date, routineId);
 
   /** Every known exercise name, the most logged first (what the picker shows before typing). */
   async function getCatalog(): Promise<string[]> {
@@ -71,24 +74,52 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
   }
 
   return {
-    // ---- templates & sessions ----
-    getTemplates: () => ports.templates.list(),
-    saveTemplate: (t: DayTemplate) => ports.templates.save(t),
-    resetTemplate: (k: DayKey) => ports.templates.reset(k),
+    // ---- routines, schedule & sessions ----
+    getRoutines: () => ports.templates.list(),
+    saveRoutine: (r: Routine) => ports.templates.save(r),
+    resetRoutine: (id: RoutineId) => ports.templates.reset(id),
+    /** A new, empty routine with an id of its own; undefined when the title is blank. */
+    async createRoutine(title: string): Promise<Routine | undefined> {
+      const clean = cleanRoutineTitle(title);
+      if (!clean) return undefined;
+      const taken = (await ports.templates.list()).map((r) => r.id);
+      const routine: Routine = { id: newRoutineId(clean, taken), title: clean, exercises: [] };
+      await ports.templates.save(routine);
+      return routine;
+    },
+    /** Removes a routine and frees its weekdays. Its logged sets stay in History and Progress. */
+    async deleteRoutine(id: RoutineId): Promise<WeekSchedule> {
+      const schedule = unschedule(await ports.schedule.load(), id);
+      await ports.schedule.save(schedule);
+      await ports.templates.remove(id);
+      return schedule;
+    },
+    getSchedule: () => ports.schedule.load(),
+    saveSchedule: (schedule: WeekSchedule) => ports.schedule.save(schedule),
 
-    /** The exercises to show for a date under a day template, in order. */
-    async getSession(date: string, dayKey: DayKey): Promise<string[]> {
-      const templates = await ports.templates.list();
-      const template = templates.find((t) => t.dayKey === dayKey)!;
-      const plan = await planFor(date, dayKey);
+    /**
+     * What the Log tab starts from on a date: the routines, the routine to open (null on a rest
+     * day with nothing logged) and the next planned one.
+     */
+    async getDayPlan(date: string): Promise<{ routines: Routine[]; schedule: WeekSchedule; routineId: RoutineId | null; next?: UpcomingRoutine }> {
+      const [routines, schedule, daySets] = await Promise.all([ports.templates.list(), ports.schedule.load(), ports.sets.listByDate(date)]);
+      const next = nextScheduled(schedule, routines, date);
+      return { routines, schedule, routineId: defaultRoutine({ schedule, routines, date, daySets }), ...(next ? { next } : {}) };
+    },
+
+    /** The exercises to show for a date under a routine, in order (none for an unknown routine). */
+    async getSession(date: string, routineId: RoutineId): Promise<string[]> {
+      const routine = (await ports.templates.list()).find((r) => r.id === routineId);
+      if (!routine) return [];
+      const plan = await planFor(date, routineId);
       const daySets = await ports.sets.listByDate(date);
-      return resolveSessionExercises(template, plan, daySets);
+      return resolveSessionExercises(routine, plan, daySets);
     },
-    async swapExercise(date: string, dayKey: DayKey, from: string, to: string) {
-      await ports.plans.save(swapInPlan(await planFor(date, dayKey), from, to));
+    async swapExercise(date: string, routineId: RoutineId, from: string, to: string) {
+      await ports.plans.save(swapInPlan(await planFor(date, routineId), from, to));
     },
-    async addExtraExercise(date: string, dayKey: DayKey, name: string) {
-      await ports.plans.save(addToPlan(await planFor(date, dayKey), name));
+    async addExtraExercise(date: string, routineId: RoutineId, name: string) {
+      await ports.plans.save(addToPlan(await planFor(date, routineId), name));
     },
 
     // ---- catalog & prefs ----
@@ -112,10 +143,10 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
      * What the Log tab shows about today for the given exercises: summary, one card per exercise
      * and the ids of the sets that were a personal record when logged (see `prSetIds`).
      */
-    async getDashboard(date: string, dayKey: DayKey, exercises: string[]): Promise<Dashboard & { prIds: Set<string> }> {
+    async getDashboard(date: string, routineId: RoutineId, exercises: string[]): Promise<Dashboard & { prIds: Set<string> }> {
       const sets = await ports.sets.listAll();
       const prIds = prSetIds(sets);
-      return { ...buildDashboard({ sets, exercises, date, dayKey, prIds }), prIds };
+      return { ...buildDashboard({ sets, exercises, date, routineId, prIds }), prIds };
     },
 
     logSet(input: LogSetInput): Promise<SetEntry> {
@@ -124,7 +155,8 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
       return ports.sets.append({
         id: newId(),
         date: input.date,
-        dayKey: input.dayKey,
+        dayKey: dayKeyOf(input.date),
+        routineId: input.routineId,
         exercise: input.exercise,
         side: input.side,
         weight: input.weight,

@@ -171,7 +171,8 @@ export function exercisesByUsage(sets: SetEntry[]): string[] {
 
 export interface SessionGroup {
   date: string;
-  dayKey: SetEntry['dayKey'];
+  /** the routine of the day's first set */
+  routineId: SetEntry['routineId'];
   exercises: { exercise: string; sets: SetEntry[] }[];
 }
 
@@ -191,6 +192,6 @@ export function groupSessions(sets: SetEntry[]): SessionGroup[] {
         exercises.set(key, g);
       }
       for (const g of exercises.values()) g.sets.sort(bySetOrder);
-      return { date, dayKey: ordered[0].dayKey, exercises: [...exercises.values()] };
+      return { date, routineId: ordered[0].routineId, exercises: [...exercises.values()] };
     });
 }

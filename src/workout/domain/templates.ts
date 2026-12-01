@@ -1,7 +1,7 @@
 import { normalizeName } from './units';
-import type { DayKey, DayTemplate, SetEntry } from './types';
+import type { Routine, RoutineId, SetEntry } from './types';
 
-export function addExercise(t: DayTemplate, name: string): DayTemplate {
+export function addExercise(t: Routine, name: string): Routine {
   const clean = name.trim();
   if (!clean) return t;
   const key = normalizeName(clean);
@@ -9,12 +9,12 @@ export function addExercise(t: DayTemplate, name: string): DayTemplate {
   return { ...t, exercises: [...t.exercises, clean] };
 }
 
-export function removeExercise(t: DayTemplate, name: string): DayTemplate {
+export function removeExercise(t: Routine, name: string): Routine {
   const key = normalizeName(name);
   return { ...t, exercises: t.exercises.filter((e) => normalizeName(e) !== key) };
 }
 
-export function moveExercise(t: DayTemplate, from: number, to: number): DayTemplate {
+export function moveExercise(t: Routine, from: number, to: number): Routine {
   if (from === to || from < 0 || to < 0 || from >= t.exercises.length || to >= t.exercises.length) return t;
   const next = [...t.exercises];
   const [item] = next.splice(from, 1);
@@ -23,12 +23,12 @@ export function moveExercise(t: DayTemplate, from: number, to: number): DayTempl
 }
 
 /**
- * Adjustments to one day template on one date (swap / extra exercise). Persisted so reloads keep
- * them; kept per template, so a swap made on Push does not show up after switching to Pull.
+ * Adjustments to one routine on one date (swap / extra exercise). Persisted so reloads keep
+ * them; kept per routine, so a swap made on Push does not show up after switching to Pull.
  */
 export interface SessionPlan {
   date: string;
-  dayKey: DayKey;
+  routineId: RoutineId;
   /** Extra exercises, shown after the template in the order they were added. */
   added: string[];
   /** Template exercises hidden for this session. */
@@ -37,8 +37,8 @@ export interface SessionPlan {
   swaps?: { from: string; to: string }[];
 }
 
-export function emptyPlan(date: string, dayKey: DayKey): SessionPlan {
-  return { date, dayKey, added: [], removed: [] };
+export function emptyPlan(date: string, routineId: RoutineId): SessionPlan {
+  return { date, routineId, added: [], removed: [] };
 }
 
 const same = (a: string, b: string) => normalizeName(a) === normalizeName(b);
@@ -90,7 +90,7 @@ export function removeFromPlan(plan: SessionPlan, name: string): SessionPlan {
  * have sets that day) with each replacement where the exercise it replaces was, plus session
  * additions and any other exercise already logged that day.
  */
-export function resolveSessionExercises(template: DayTemplate, plan: SessionPlan, daySets: SetEntry[]): string[] {
+export function resolveSessionExercises(template: Routine, plan: SessionPlan, daySets: SetEntry[]): string[] {
   const logged = new Set(daySets.filter((s) => !s.deleted).map((s) => normalizeName(s.exercise)));
   const removed = new Set(plan.removed.map(normalizeName));
   const out: string[] = [];

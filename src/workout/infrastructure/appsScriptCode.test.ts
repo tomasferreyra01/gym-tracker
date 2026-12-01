@@ -137,6 +137,9 @@ describe('Code.gs validation (S1)', () => {
     expect(gs.invalidField(makeSet({ id: crypto.randomUUID() }), NOW)).toBe('');
     expect(gs.invalidField({ ...valid, rir: null, note: null, deleted: null }, NOW)).toBe('');
     expect(gs.invalidField({ ...valid, weight: 0, deleted: true }, NOW)).toBe('');
+    // Protocol 3: any weekday, and routines of the user's own.
+    expect(gs.invalidField({ ...valid, date: '2026-01-24', dayKey: 'sat', routineId: 'legs-2' }, NOW)).toBe('');
+    expect(gs.invalidField({ ...valid, routineId: 'x'.repeat(40) }, NOW)).toBe('');
   });
 
   it.each([
@@ -145,7 +148,15 @@ describe('Code.gs validation (S1)', () => {
     ['id', { id: '' }],
     ['date', { date: '=1+1' }],
     ['date', { date: '05/01/2026' }],
-    ['dayKey', { dayKey: 'sat' }],
+    ['dayKey', { dayKey: 'someday' }],
+    ['dayKey', { dayKey: undefined }],
+    ['routineId', { routineId: undefined }],
+    ['routineId', { routineId: '' }],
+    ['routineId', { routineId: 'Push' }],
+    ['routineId', { routineId: 'push day' }],
+    ['routineId', { routineId: '=HYPERLINK("x")' }],
+    ['routineId', { routineId: 'x'.repeat(41) }],
+    ['routineId', { routineId: 5 }],
     ['exercise', { exercise: '   ' }],
     ['exercise', { exercise: 'x'.repeat(101) }],
     ['setNumber', { setNumber: '=1+1' }],
@@ -260,13 +271,13 @@ describe('Code.gs request handling (S2, S3, S8)', () => {
   });
 
   it('answers with the protocol version and flags the errors a retry cannot fix', () => {
-    expect(gs.answer(() => ({ ok: true }))).toEqual({ ok: true, v: 2 });
-    expect(gs.answer(() => gs.verifyToken(TOKEN, 'nope') as never)).toEqual({ ok: false, error: 'unauthorized', permanent: true, v: 2 });
+    expect(gs.answer(() => ({ ok: true }))).toEqual({ ok: true, v: 3 });
+    expect(gs.answer(() => gs.verifyToken(TOKEN, 'nope') as never)).toEqual({ ok: false, error: 'unauthorized', permanent: true, v: 3 });
     expect(gs.answer(() => gs.parseRequest('x'.repeat(200_001)) as never)).toMatchObject({ ok: false, error: 'payload too large', permanent: true });
     const transient = gs.answer(() => {
       throw new Error('Lock timeout');
     });
-    expect(transient).toEqual({ ok: false, error: 'Lock timeout', v: 2 });
+    expect(transient).toEqual({ ok: false, error: 'Lock timeout', v: 3 });
   });
 });
 
@@ -344,7 +355,7 @@ describe('Code.gs row mapping', () => {
     const col = gs.columnMap(gs.HEADERS);
     const set = makeSet({ id: 'a', date: '2026-01-05', weight: 62.5, rir: 0, note: '=lbs', createdAt: 1767607200123, updatedAt: 1767607300456 });
     const row = gs.recordToRow({ ...set, syncedAt: T1 }, col, gs.HEADERS.length, null);
-    expect(row.slice(0, 4)).toEqual(['2026-01-05', 'mon', set.exercise, 1]); // date first, readable
+    expect(row.slice(0, 5)).toEqual(['2026-01-05', 'mon', 'push', set.exercise, 1]); // date first, readable
     expect(row[col.weight]).toBe(62.5);
     expect(row[col.deleted]).toBe('');
     expect(row[col.updatedAt]).toBe(new Date(set.updatedAt).toISOString());
@@ -367,6 +378,34 @@ describe('Code.gs row mapping', () => {
     expect(back).not.toHaveProperty('rir');
     expect(back).not.toHaveProperty('note');
     expect(parseRemoteSet(back)).toEqual(set);
+  });
+
+  it('reads a sheet from before protocol 3 and fills the routine column appended at its right', () => {
+    // An existing sheet has no routineId column: readTable appends the missing header at the end.
+    const before = gs.HEADERS.filter((h) => h !== 'routineId');
+    const oldCol = gs.columnMap(before);
+    const { routineId: _routineId, ...old } = makeSet({ id: 'a', date: '2026-01-16', dayKey: 'fri', updatedAt: 10 });
+    const oldRow = gs.recordToRow({ ...(old as SetEntry), syncedAt: T1 }, oldCol, before.length, null);
+    expect(oldRow).toHaveLength(before.length);
+    // A pull of that row carries no routine; the app derives it (Friday was Hamstring).
+    const pulled = gs.rowToRecord(oldRow, oldCol);
+    expect(pulled.routineId).toBe('');
+    expect(parseRemoteSet(pulled)).toEqual({ ...old, routineId: 'hamstring' });
+
+    // The migrated app pushes the set again (updatedAt + 1): the row is rewritten with the column.
+    const after = [...before, 'routineId'];
+    const col = gs.columnMap(after);
+    const records: Record<string, Rec> = { a: pulled };
+    const migrated = { ...old, routineId: 'hamstring', updatedAt: 11 } as SetEntry;
+    expect(apply(records, [{ op: 'upsert', set: migrated }], T2)).toMatchObject({ applied: 1, rejected: [] });
+    const row = gs.recordToRow(records.a, col, after.length, [...oldRow, '']);
+    expect(row[col.routineId]).toBe('hamstring');
+    expect(row[col.dayKey]).toBe('fri');
+    expect(parseRemoteSet(gs.rowToRecord(row, col))).toEqual(migrated);
+    // The same set migrated on a second device is the same record: a no-op, not a conflict.
+    expect(apply(records, [{ op: 'upsert', set: migrated }], T2)).toMatchObject({ applied: 0, skipped: 1, current: [] });
+    // A stale device still sending the old shape is refused, not stored without a routine.
+    expect(apply(records, [{ op: 'upsert', set: { ...old, updatedAt: 99 } }], T2).rejected).toEqual([{ id: 'a', reason: 'routineId' }]);
   });
 
   it('rewrites a formula in a column of the owner as the formula, not as the value it showed', () => {

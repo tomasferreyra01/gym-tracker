@@ -6,7 +6,7 @@ import {
   compareSets,
   plannedSets,
   previousExerciseSession,
-  previousTemplateDate,
+  previousRoutineDate,
   sessionDurationMs,
   sessionStats,
   SESSION_IDLE_MS,
@@ -127,14 +127,14 @@ describe('buildDashboard', () => {
     // last Monday: 4 sets of press, 2 of remo
     ...[1, 2, 3, 4].map((n) => makeSet({ date: '2026-01-12', setNumber: n, weight: 100, reps: 5, createdAt: n })),
     ...[1, 2].map((n) => makeSet({ date: '2026-01-12', exercise: 'Remo T', setNumber: n, weight: 50, reps: 10, createdAt: 10 + n })),
-    // a different template in between must not become the volume baseline
-    makeSet({ date: '2026-01-14', dayKey: 'wed', exercise: 'Prensa', weight: 200, reps: 10 }),
+    // a different routine in between must not become the volume baseline
+    makeSet({ date: '2026-01-14', dayKey: 'wed', routineId: 'squat', exercise: 'Prensa', weight: 200, reps: 10 }),
     // today
     makeSet({ id: 'pr', date, setNumber: 1, weight: 110, reps: 5, createdAt: 1000 }),
     makeSet({ id: 't2', date, setNumber: 2, weight: 100, reps: 5, createdAt: 1000 + 5 * MIN }),
     makeSet({ id: 'gone', date, setNumber: 3, weight: 300, reps: 5, createdAt: 2000, deleted: true }),
   ];
-  const board = buildDashboard({ sets, exercises: ['Press plano', 'Remo T', 'Abs'], date, dayKey: 'mon', prIds: new Set(['pr']) });
+  const board = buildDashboard({ sets, exercises: ['Press plano', 'Remo T', 'Abs'], date, routineId: 'push', prIds: new Set(['pr']) });
 
   it('plans each exercise from its previous session, 3 for a new one', () => {
     expect(board.cards.map((c) => [c.exercise, c.planned, c.done, c.complete])).toEqual([
@@ -155,21 +155,51 @@ describe('buildDashboard', () => {
   });
   it('caps the ring at 100% and marks finished exercises', () => {
     const extra = [1, 2, 3].map((n) => makeSet({ date, exercise: 'Remo T', setNumber: n, createdAt: 5000 + n }));
-    const b = buildDashboard({ sets: [...sets, ...extra], exercises: ['Remo T'], date, dayKey: 'mon', prIds: new Set() });
+    const b = buildDashboard({ sets: [...sets, ...extra], exercises: ['Remo T'], date, routineId: 'push', prIds: new Set() });
     expect(b.cards[0]).toMatchObject({ planned: 2, done: 3, complete: true });
     expect(b.summary).toMatchObject({ setsDone: 5, setsPlanned: 2, progress: 1 });
   });
   it('is empty before the first set', () => {
-    const b = buildDashboard({ sets: [], exercises: ['Abs'], date, dayKey: 'mon', prIds: new Set() });
+    const b = buildDashboard({ sets: [], exercises: ['Abs'], date, routineId: 'push', prIds: new Set() });
     expect(b.summary).toEqual({ setsDone: 0, setsPlanned: 3, progress: 0, volumeKg: 0, volumeChange: undefined, prCount: 0 });
   });
 });
 
-describe('previousTemplateDate', () => {
-  it('finds the latest earlier day of the same template', () => {
-    const sets = [makeSet({ date: '2026-01-05' }), makeSet({ date: '2026-01-12' }), makeSet({ date: '2026-01-13', dayKey: 'tue' }), makeSet({ date: '2026-01-19' })];
-    expect(previousTemplateDate(sets, 'mon', '2026-01-19')).toBe('2026-01-12');
-    expect(previousTemplateDate(sets, 'fri', '2026-01-19')).toBeUndefined();
+describe('previousRoutineDate', () => {
+  it('finds the latest earlier day of the same routine', () => {
+    const sets = [makeSet({ date: '2026-01-05' }), makeSet({ date: '2026-01-12' }), makeSet({ date: '2026-01-13', dayKey: 'tue', routineId: 'pull' }), makeSet({ date: '2026-01-19' })];
+    expect(previousRoutineDate(sets, 'push', '2026-01-19')).toBe('2026-01-12');
+    expect(previousRoutineDate(sets, 'hamstring', '2026-01-19')).toBeUndefined();
+  });
+});
+
+describe('a routine moved to another weekday', () => {
+  // The split changed: Hamstring used to be done on Fridays and Push on Mondays; from 2026-01-19
+  // on Hamstring is Monday's routine.
+  const ham = (over: Parameters<typeof makeSet>[0]) => makeSet({ routineId: 'hamstring', exercise: 'Curl femoral', weight: 50, reps: 10, ...over });
+  const sets = [
+    makeSet({ date: '2026-01-12', dayKey: 'mon', routineId: 'push', weight: 100, reps: 5 }),
+    ham({ date: '2026-01-09', dayKey: 'fri', setNumber: 1 }),
+    ham({ date: '2026-01-16', dayKey: 'fri', setNumber: 1 }),
+    ham({ date: '2026-01-16', dayKey: 'fri', setNumber: 2 }),
+    ham({ date: '2026-01-19', dayKey: 'mon', setNumber: 1, weight: 55 }),
+  ];
+
+  it('compares Monday Hamstring with the Friday Hamstring session, not with last Monday (Push)', () => {
+    expect(previousRoutineDate(sets, 'hamstring', '2026-01-19')).toBe('2026-01-16');
+    const board = buildDashboard({ sets, exercises: ['Curl femoral'], date: '2026-01-19', routineId: 'hamstring', prIds: new Set() });
+    expect(board.cards[0]).toMatchObject({ planned: 2, done: 1 }); // as many sets as last Friday
+    expect(board.summary.volumeChange).toBeCloseTo(0.1, 5); // 55 x 10 against Friday's first set (50 x 10)
+  });
+  it('would have had no baseline when sessions were matched on the weekday', () => {
+    // Monday before the change was Push: nothing of it may leak into Hamstring's comparison.
+    expect(previousRoutineDate(sets, 'push', '2026-01-19')).toBe('2026-01-12');
+    expect(groupSessions(sets).map((g) => [g.date, g.routineId])).toEqual([
+      ['2026-01-19', 'hamstring'],
+      ['2026-01-16', 'hamstring'],
+      ['2026-01-12', 'push'],
+      ['2026-01-09', 'hamstring'],
+    ]);
   });
 });
 

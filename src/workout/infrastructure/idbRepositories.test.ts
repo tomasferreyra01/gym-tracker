@@ -4,6 +4,7 @@ import { openDB, unwrap } from 'idb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createWorkoutService, type WorkoutService } from '../application/workoutService';
 import type { Ports } from '../application/ports';
+import { DEFAULT_SCHEDULE } from '../domain/schedule';
 import { makeSet } from '../domain/testUtils';
 import { createDbSource, openGymDb } from './db';
 import { createIdbPorts } from './idbRepositories';
@@ -118,10 +119,11 @@ describe('schema upgrade and sync state', () => {
     expect((await upgraded.sets.listAll()).map((s) => s.id).sort()).toEqual(['first', 'second', 'synced']);
     expect(await upgraded.syncState.load()).toEqual({ url: 'https://x/exec', token: 't', cursor: 'c' });
     expect((await upgraded.prefs.get('press plano'))!.unit).toBe('lb');
-    expect(await upgraded.outbox.listPending()).toEqual([{ id: 'first', seq: 1 }, { id: 'second', seq: 2 }]);
+    // (v5 then queues every set again: the two that were waiting stay first, in their order.)
+    expect(await upgraded.outbox.listPending()).toEqual([{ id: 'first', seq: 3 }, { id: 'second', seq: 4 }, { id: 'synced', seq: 5 }]);
     // New entries continue after the migrated ones.
     await upgraded.sets.save(makeSet({ id: 'new' }));
-    expect((await upgraded.outbox.listPending()).at(-1)).toEqual({ id: 'new', seq: 3 });
+    expect((await upgraded.outbox.listPending()).at(-1)).toEqual({ id: 'new', seq: 6 });
   });
   it('upgrades a v3 database to v4 giving each session plan the day template it was made for', async () => {
     const v3 = await openDB('upgrade-v3-test', 3, {
@@ -139,11 +141,116 @@ describe('schema upgrade and sync state', () => {
     await v3.put('plans', { date: '2026-01-07', added: ['Zancadas'], removed: [] });
     v3.close();
 
+    // (v5 then names the templates by routine: Tuesday's was Pull, Wednesday's Squat.)
     const upgraded = createIdbPorts(await openGymDb('upgrade-v3-test'));
-    expect(await upgraded.plans.get('2026-01-05', 'tue')).toEqual({ date: '2026-01-05', dayKey: 'tue', added: ['Dips'], removed: ['Pull over'] });
-    expect(await upgraded.plans.get('2026-01-05', 'mon')).toBeUndefined();
-    expect(await upgraded.plans.get('2026-01-07', 'wed')).toEqual({ date: '2026-01-07', dayKey: 'wed', added: ['Zancadas'], removed: [] });
-    expect(await upgraded.sets.get('a')).toBeDefined();
+    expect(await upgraded.plans.get('2026-01-05', 'pull')).toEqual({ date: '2026-01-05', routineId: 'pull', added: ['Dips'], removed: ['Pull over'] });
+    expect(await upgraded.plans.get('2026-01-05', 'push')).toBeUndefined();
+    expect(await upgraded.plans.get('2026-01-07', 'squat')).toEqual({ date: '2026-01-07', routineId: 'squat', added: ['Zancadas'], removed: [] });
+    expect(await upgraded.sets.get('a')).toMatchObject({ dayKey: 'mon', routineId: 'pull' });
+  });
+  it('upgrades a v4 database to v5: routines get ids, sets their routine, and the new schedule applies', async () => {
+    const v4 = await openDB('upgrade-v4-test', 4, {
+      upgrade(db) {
+        db.createObjectStore('sets', { keyPath: 'id' }).createIndex('by-date', 'date');
+        for (const [name, keyPath] of [['outbox', 'id'], ['templates', 'dayKey'], ['prefs', 'key'], ['plans', 'id']]) {
+          db.createObjectStore(name, { keyPath });
+        }
+        db.createObjectStore('meta');
+      },
+    });
+    // What the app stored while the weekday was the routine: Mon Push, Tue Pull … Fri Hamstring.
+    const old = (over: Record<string, unknown>) => {
+      const { routineId: _routineId, ...set } = makeSet(over);
+      return set;
+    };
+    await v4.put('sets', old({ id: 'push-1', date: '2026-01-12', dayKey: 'mon', updatedAt: 500 }));
+    await v4.put('sets', old({ id: 'ham-1', date: '2026-01-16', dayKey: 'fri', exercise: 'Curl femoral', updatedAt: 600 }));
+    await v4.put('sets', old({ id: 'ham-2', date: '2026-01-16', dayKey: 'fri', exercise: 'Curl femoral', setNumber: 2, updatedAt: 601, deleted: true }));
+    // Saturday 2026-01-17 trained with Wednesday's template (weekends had no day of their own).
+    await v4.put('sets', old({ id: 'sat-squat', date: '2026-01-17', dayKey: 'wed', exercise: 'Prensa', updatedAt: 700 }));
+    await v4.put('templates', { dayKey: 'mon', title: 'PUSH', exercises: ['Press plano', 'Fondos'] }); // edited list
+    await v4.put('templates', { dayKey: 'tue', title: 'PULL', exercises: ['Pull over'] });
+    await v4.put('templates', { dayKey: 'wed', title: 'Piernas', exercises: ['Prensa'] }); // hand-made title (as if)
+    await v4.put('templates', { dayKey: 'thu', title: 'UPPER', exercises: ['Remo libre', 'Dips'] });
+    await v4.put('templates', { dayKey: 'fri', title: 'HAMSTRING', exercises: ['Peso muerto', 'Curl femoral'] }); // reordered
+    await v4.put('plans', { id: '2026-01-16|fri', date: '2026-01-16', dayKey: 'fri', added: ['Hip thrust'], removed: [], swaps: [{ from: 'Abductor', to: 'Aductor' }] });
+    await v4.put('plans', { id: '2026-01-12|mon', date: '2026-01-12', dayKey: 'mon', added: [], removed: ['Abs'] });
+    await v4.put('outbox', { id: 'push-1', seq: 7 }); // still waiting for sync
+    await v4.put('meta', 7, 'outboxSeq');
+    await v4.put('meta', { url: 'https://x/exec', token: 't', cursor: 'c' }, 'sync');
+    await v4.put('prefs', { key: 'curl femoral', name: 'Curl femoral', unit: 'lb', unilateral: false });
+    v4.close();
+
+    const upgraded = createIdbPorts(await openGymDb('upgrade-v4-test'));
+
+    // Routines keep the user's lists under the routine their weekday meant; only the untouched
+    // default title of Upper becomes Torso.
+    expect(await upgraded.templates.list()).toEqual([
+      { id: 'push', title: 'PUSH', exercises: ['Press plano', 'Fondos'] },
+      { id: 'pull', title: 'PULL', exercises: ['Pull over'] },
+      { id: 'squat', title: 'Piernas', exercises: ['Prensa'] },
+      { id: 'upper', title: 'TORSO', exercises: ['Remo libre', 'Dips'] },
+      { id: 'hamstring', title: 'HAMSTRING', exercises: ['Peso muerto', 'Curl femoral'] },
+    ]);
+
+    // Every set (tombstones too) keeps its data, gains its routine, and its dayKey is the weekday.
+    const sets = Object.fromEntries((await upgraded.sets.listAll(true)).map((s) => [s.id, s]));
+    expect(Object.keys(sets).sort()).toEqual(['ham-1', 'ham-2', 'push-1', 'sat-squat']);
+    expect(sets['push-1']).toEqual(makeSet({ ...sets['push-1'], id: 'push-1', date: '2026-01-12', dayKey: 'mon', routineId: 'push', updatedAt: 501 }));
+    expect(sets['ham-1']).toMatchObject({ dayKey: 'fri', routineId: 'hamstring', exercise: 'Curl femoral', weight: 100, reps: 5, updatedAt: 601 });
+    expect(sets['ham-2']).toMatchObject({ routineId: 'hamstring', deleted: true, updatedAt: 602 });
+    expect(sets['sat-squat']).toMatchObject({ dayKey: 'sat', routineId: 'squat', updatedAt: 701 });
+
+    // All of them are queued again (the Sheet needs the new column), after the existing counter.
+    const pending = await upgraded.outbox.listPending();
+    expect(pending).toEqual([{ id: 'push-1', seq: 8 }, { id: 'ham-1', seq: 9 }, { id: 'ham-2', seq: 10 }, { id: 'sat-squat', seq: 11 }]);
+
+    // Session plans follow their routine.
+    expect(await upgraded.plans.get('2026-01-16', 'hamstring')).toEqual({
+      date: '2026-01-16',
+      routineId: 'hamstring',
+      added: ['Hip thrust'],
+      removed: [],
+      swaps: [{ from: 'Abductor', to: 'Aductor' }],
+    });
+    expect(await upgraded.plans.get('2026-01-12', 'push')).toEqual({ date: '2026-01-12', routineId: 'push', added: [], removed: ['Abs'] });
+
+    // The split the user moved to; sync settings and prefs are untouched.
+    expect(await upgraded.schedule.load()).toEqual({ mon: 'hamstring', tue: 'push', wed: 'pull', thu: 'squat', fri: 'upper', sat: null, sun: null });
+    expect(await upgraded.syncState.load()).toEqual({ url: 'https://x/exec', token: 't', cursor: 'c' });
+    expect((await upgraded.prefs.get('curl femoral'))!.unit).toBe('lb');
+
+    // Monday 2026-01-19 now opens Hamstring, whose previous session is Friday's, not Monday's Push.
+    const service = createWorkoutService(upgraded, { now: () => 5000, newId: () => 'new' });
+    const plan = await service.getDayPlan('2026-01-19');
+    expect(plan.routineId).toBe('hamstring');
+    expect(await service.getSession('2026-01-19', 'hamstring')).toEqual(['Peso muerto', 'Curl femoral']);
+    expect((await service.previousSession('Curl femoral', '2026-01-19'))?.date).toBe('2026-01-16');
+    const logged = await service.logSet({ date: '2026-01-19', routineId: 'hamstring', exercise: 'Curl femoral', side: 'both', weight: 110, unit: 'kg', reps: 5 });
+    expect(logged).toMatchObject({ dayKey: 'mon', routineId: 'hamstring' });
+    const board = await service.getDashboard('2026-01-19', 'hamstring', ['Curl femoral']);
+    expect(board.summary.volumeChange).toBeCloseTo(0.1, 5); // against Friday's 100 x 5
+  });
+  it('completes a partly stored set of routines while upgrading, and leaves an empty one to be seeded', async () => {
+    const open = (name: string) =>
+      openDB(name, 4, {
+        upgrade(db) {
+          db.createObjectStore('sets', { keyPath: 'id' }).createIndex('by-date', 'date');
+          for (const [store, keyPath] of [['outbox', 'id'], ['templates', 'dayKey'], ['prefs', 'key'], ['plans', 'id']]) db.createObjectStore(store, { keyPath });
+          db.createObjectStore('meta');
+        },
+      });
+    const partial = await open('upgrade-v4-partial');
+    await partial.put('templates', { dayKey: 'fri', title: 'HAMSTRING', exercises: ['Solo'] });
+    partial.close();
+    const routines = await createIdbPorts(await openGymDb('upgrade-v4-partial')).templates.list();
+    expect(routines.map((r) => r.id)).toEqual(['push', 'pull', 'squat', 'upper', 'hamstring']);
+    expect(routines[4].exercises).toEqual(['Solo']);
+
+    (await open('upgrade-v4-empty')).close();
+    const seeded = createIdbPorts(await openGymDb('upgrade-v4-empty'));
+    expect((await seeded.templates.list()).map((r) => r.title)).toEqual(['PUSH', 'PULL', 'SQUAT', 'TORSO', 'HAMSTRING']);
+    expect(await seeded.outbox.count()).toBe(0);
   });
   it('switchRemote replaces the sync state and queues every stored set in one step', async () => {
     await ports.sets.save(makeSet({ id: 'a' }));
@@ -188,16 +295,49 @@ describe('database connection', () => {
 describe('templates', () => {
   it('seeds defaults and persists edits', async () => {
     const list = await ports.templates.list();
-    expect(list.map((t) => t.dayKey)).toEqual(['mon', 'tue', 'wed', 'thu', 'fri']);
+    expect(list.map((t) => t.id)).toEqual(['push', 'pull', 'squat', 'upper', 'hamstring']);
     expect(list[0].exercises[0]).toBe('Press plano');
     await ports.templates.save({ ...list[0], exercises: ['Solo'] });
     expect((await ports.templates.list())[0].exercises).toEqual(['Solo']);
-    expect((await ports.templates.reset('mon')).exercises[0]).toBe('Press plano');
+    expect((await ports.templates.reset('push'))!.exercises[0]).toBe('Press plano');
+  });
+  it('creates, renames and deletes routines, freeing the days of a deleted one', async () => {
+    const legs = (await svc.createRoutine('  Legs  B '))!;
+    expect(legs).toEqual({ id: 'legs-b', title: 'Legs B', exercises: [] });
+    expect((await svc.createRoutine('Legs B'))!.id).toBe('legs-b-2'); // same title, its own id
+    expect(await svc.createRoutine('   ')).toBeUndefined();
+    await svc.saveRoutine({ ...legs, title: 'Lower' });
+    // The seeded routines come first, in their usual order; the user's follow by title.
+    expect((await svc.getRoutines()).map((r) => r.title)).toEqual(['PUSH', 'PULL', 'SQUAT', 'TORSO', 'HAMSTRING', 'Legs B', 'Lower']);
+    expect(await ports.templates.reset('legs-b')).toBeUndefined(); // nothing to reset to
+
+    await svc.saveSchedule({ ...DEFAULT_SCHEDULE, sat: 'legs-b' });
+    await svc.logSet({ date: '2026-01-24', routineId: 'legs-b', exercise: 'Prensa', side: 'both', weight: 100, unit: 'kg', reps: 8 });
+    expect(await svc.deleteRoutine('legs-b')).toEqual(DEFAULT_SCHEDULE);
+    expect(await svc.getSchedule()).toEqual(DEFAULT_SCHEDULE);
+    expect((await svc.getRoutines()).map((r) => r.id)).not.toContain('legs-b');
+    expect(await svc.getSession('2026-01-24', 'legs-b')).toEqual([]);
+    expect((await svc.getDaySets('2026-01-24'))[0].routineId).toBe('legs-b'); // its sets stay
+  });
+});
+
+describe('schedule', () => {
+  it('starts from the default split on a fresh install and remembers changes', async () => {
+    expect(await ports.schedule.load()).toEqual(DEFAULT_SCHEDULE);
+    await ports.schedule.save({ ...DEFAULT_SCHEDULE, mon: null, sat: 'push' });
+    expect(await ports.schedule.load()).toMatchObject({ mon: null, sat: 'push', tue: 'push' });
+  });
+  it('opens the planned routine, a rest day on weekends, and the routine already logged today', async () => {
+    expect(await svc.getDayPlan('2026-01-19')).toMatchObject({ routineId: 'hamstring', next: { dayKey: 'tue', routineId: 'push' } });
+    expect(await svc.getDayPlan('2026-01-24')).toMatchObject({ routineId: null, next: { date: '2026-01-26', routineId: 'hamstring' } });
+    const set = await svc.logSet({ date: '2026-01-24', routineId: 'pull', exercise: 'Remo T', side: 'both', weight: 50, unit: 'kg', reps: 8 });
+    expect(set.dayKey).toBe('sat'); // the weekday is the real one, the routine is what was picked
+    expect((await svc.getDayPlan('2026-01-24')).routineId).toBe('pull');
   });
 });
 
 describe('workout service', () => {
-  const base = { date: '2026-01-05', dayKey: 'mon' as const, exercise: 'Press plano', unit: 'kg' as const };
+  const base = { date: '2026-01-05', routineId: 'push', exercise: 'Press plano', unit: 'kg' as const };
 
   it('numbers sets per exercise and side', async () => {
     const a = await svc.logSet({ ...base, side: 'both', weight: 80, reps: 8 });
@@ -283,16 +423,16 @@ describe('workout service', () => {
     expect(await svc.getPrefs('jalon UNI')).toMatchObject({ unit: 'lb', unilateral: true });
   });
   it('builds a session with swaps and extras, and a catalog that includes logged names', async () => {
-    const s0 = await svc.getSession('2026-01-05', 'mon');
+    const s0 = await svc.getSession('2026-01-05', 'push');
     expect(s0).toHaveLength(8);
-    await svc.swapExercise('2026-01-05', 'mon', 'Press plano', 'Press máquina');
-    await svc.addExtraExercise('2026-01-05', 'mon', 'Dips');
-    const s1 = await svc.getSession('2026-01-05', 'mon');
+    await svc.swapExercise('2026-01-05', 'push', 'Press plano', 'Press máquina');
+    await svc.addExtraExercise('2026-01-05', 'push', 'Dips');
+    const s1 = await svc.getSession('2026-01-05', 'push');
     expect(s1).not.toContain('Press plano');
     expect(s1[0]).toBe('Press máquina'); // takes the place of the exercise it replaced
     expect(s1.at(-1)).toBe('Dips');
-    // Regression: the plan was keyed by date only, so Monday's swap showed up on Tuesday's template.
-    const other = await svc.getSession('2026-01-05', 'tue');
+    // Regression: the plan was keyed by date only, so a swap made on Push showed up on Pull.
+    const other = await svc.getSession('2026-01-05', 'pull');
     expect(other).not.toContain('Press máquina');
     expect(other).not.toContain('Dips');
     await svc.logSet({ ...base, exercise: 'Fondos raros', side: 'both', weight: 0, reps: 10 });

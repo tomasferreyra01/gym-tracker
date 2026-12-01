@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, dayKeyFor, fromLocalDate, msUntilNextLocalDay, toLocalDate } from './dates';
+import { addDays, dayKeyFor, dayKeyOf, fromLocalDate, msUntilNextLocalDay, toLocalDate } from './dates';
 
 describe('local dates', () => {
   it('round-trips a local date and maps it to a day key', () => {
     const monday = fromLocalDate('2026-01-05');
     expect(toLocalDate(monday)).toBe('2026-01-05');
     expect(dayKeyFor(monday)).toBe('mon');
-    expect(dayKeyFor(fromLocalDate('2026-01-10'))).toBe('mon'); // weekend falls back to Monday
+    // Regression: weekends used to be reported as Monday (the weekday doubled as the routine).
+    expect(dayKeyOf('2026-01-10')).toBe('sat');
+    expect(dayKeyOf('2026-01-11')).toBe('sun');
+    expect(dayKeyOf('2026-01-09')).toBe('fri');
   });
   it('knows how long until the local date changes', () => {
     expect(msUntilNextLocalDay(new Date(2026, 0, 5, 23, 59, 30))).toBe(30_000);

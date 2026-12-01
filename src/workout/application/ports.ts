@@ -1,4 +1,4 @@
-import type { DayKey, DayTemplate, ExercisePrefs, SetEntry } from '../domain/types';
+import type { ExercisePrefs, Routine, RoutineId, SetEntry, WeekSchedule } from '../domain/types';
 import type { SessionPlan } from '../domain/templates';
 
 export interface OutboxEntry {
@@ -50,10 +50,20 @@ export interface OutboxRepository {
 }
 
 export interface TemplateRepository {
-  /** Returns all five days, seeding defaults on first use. */
-  list(): Promise<DayTemplate[]>;
-  save(template: DayTemplate): Promise<void>;
-  reset(dayKey: DayTemplate['dayKey']): Promise<DayTemplate>;
+  /** Every routine, in stored order; the defaults are seeded on first use. */
+  list(): Promise<Routine[]>;
+  /** Stores a routine, new or changed. */
+  save(routine: Routine): Promise<void>;
+  /** Puts a seeded routine back to its default; undefined for a routine the user created. */
+  reset(id: RoutineId): Promise<Routine | undefined>;
+  /** Removes a routine. Sets logged under it keep its id. */
+  remove(id: RoutineId): Promise<void>;
+}
+
+/** Which routine is planned for each weekday. Lives on the device only. */
+export interface ScheduleRepository {
+  load(): Promise<WeekSchedule>;
+  save(schedule: WeekSchedule): Promise<void>;
 }
 
 export interface PrefsRepository {
@@ -62,7 +72,7 @@ export interface PrefsRepository {
 }
 
 export interface SessionPlanRepository {
-  get(date: string, dayKey: DayKey): Promise<SessionPlan | undefined>;
+  get(date: string, routineId: RoutineId): Promise<SessionPlan | undefined>;
   save(plan: SessionPlan): Promise<void>;
 }
 
@@ -154,6 +164,7 @@ export interface Ports {
   sets: SetRepository;
   outbox: OutboxRepository;
   templates: TemplateRepository;
+  schedule: ScheduleRepository;
   prefs: PrefsRepository;
   plans: SessionPlanRepository;
   syncState: SyncStateRepository;

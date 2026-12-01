@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { sessionStats, weekStrip, type StripDay } from '../../workout/domain/dashboard';
 import { groupSessions, prSetIds, type SessionGroup } from '../../workout/domain/stats';
-import type { DayKey } from '../../workout/domain/types';
 import { fromLocalDate } from '../../workout/domain/dates';
 import { SetList } from '../log/SetList';
-import { fmtDuration, fmtVolume, sentenceCase } from '../format';
+import { fmtDuration, fmtVolume, routineTitle } from '../format';
 import { useToday } from '../useToday';
 import { useServices } from '../services';
 
@@ -18,18 +17,18 @@ function fmtLongDate(date: string): string {
 export function HistoryScreen({ active, dataVersion }: { active: boolean; dataVersion: number }) {
   const { ports, workout } = useServices();
   const [sessions, setSessions] = useState<SessionGroup[] | null>(null);
-  const [titles, setTitles] = useState<Partial<Record<DayKey, string>>>({});
+  const [titles, setTitles] = useState<Record<string, string>>({});
   const [prIds, setPrIds] = useState<ReadonlySet<string>>(new Set());
   const [shown, setShown] = useState(PAGE);
   const [trainedDays, setTrainedDays] = useState<StripDay[]>([]);
   const today = useToday();
 
   const load = useCallback(async () => {
-    const [sets, templates] = await Promise.all([ports.sets.listAll(), workout.getTemplates()]);
+    const [sets, routines] = await Promise.all([ports.sets.listAll(), workout.getRoutines()]);
     setSessions(groupSessions(sets));
     setPrIds(prSetIds(sets));
     setTrainedDays(weekStrip(sets, today));
-    setTitles(Object.fromEntries(templates.map((t) => [t.dayKey, sentenceCase(t.title)])));
+    setTitles(Object.fromEntries(routines.map((r) => [r.id, routineTitle(r.title)])));
   }, [ports, workout, today]);
   // Reloads when the tab is shown again (sets logged meanwhile) and when sync changed local data.
   useEffect(() => {
@@ -47,7 +46,7 @@ export function HistoryScreen({ active, dataVersion }: { active: boolean; dataVe
       {sessions?.slice(0, shown).map((day) => (
         <section key={day.date} className="section">
           <div className="group session-card">
-            <SessionHead day={day} title={titles[day.dayKey]} prIds={prIds} />
+            <SessionHead day={day} title={titles[day.routineId]} prIds={prIds} />
             {day.exercises.map((ex) => (
               <div key={ex.exercise} className="history-ex">
                 <h3>{ex.exercise}</h3>

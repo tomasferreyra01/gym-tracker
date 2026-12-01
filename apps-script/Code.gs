@@ -24,7 +24,7 @@
 const SHEET_NAME = 'sets';
 const TOKEN_PROPERTY = 'SYNC_TOKEN';
 /** Bumped when the request/response format changes; the app refuses to sync with another version. */
-const PROTOCOL_VERSION = 2;
+const PROTOCOL_VERSION = 3;
 /** A shorter secret is refused outright (generate one with: openssl rand -base64 32). */
 const MIN_TOKEN_LENGTH = 24;
 /** Request body limit in characters, checked before the body is parsed. */
@@ -33,7 +33,10 @@ const MAX_OPS = 500;
 /** Timestamps further in the future than this (device clock far ahead) are refused. */
 const MAX_CLOCK_AHEAD_MS = 24 * 60 * 60 * 1000;
 
-const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri'];
+/** The weekday of the set's date. */
+const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+/** The routine a set was logged under (push, pull… or one the user created). */
+const ROUTINE_ID_PATTERN = /^[a-z0-9-]{1,40}$/;
 const SIDES = ['both', 'left', 'right'];
 const UNITS = ['kg', 'lb'];
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -41,13 +44,17 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_EXERCISE_CHARS = 100;
 const MAX_NOTE_CHARS = 500;
 
-/** Column order for a new sheet. Columns are located by header name, so they can be reordered. */
+/**
+ * Column order for a new sheet. Columns are located by header name, so they can be reordered; a
+ * column an existing sheet does not have yet (routineId, added in protocol 3) is appended at the
+ * right on the next push.
+ */
 const HEADERS = [
-  'date', 'dayKey', 'exercise', 'setNumber', 'side', 'weight', 'unit', 'reps', 'rir', 'note',
+  'date', 'dayKey', 'routineId', 'exercise', 'setNumber', 'side', 'weight', 'unit', 'reps', 'rir', 'note',
   'deleted', 'updatedAt', 'createdAt', 'id', 'syncedAt',
 ];
 /** Stored as plain text so Sheets never reinterprets them (dates, ids, notes starting with "="). */
-const TEXT_COLUMNS = ['date', 'dayKey', 'exercise', 'side', 'unit', 'note', 'updatedAt', 'createdAt', 'id', 'syncedAt'];
+const TEXT_COLUMNS = ['date', 'dayKey', 'routineId', 'exercise', 'side', 'unit', 'note', 'updatedAt', 'createdAt', 'id', 'syncedAt'];
 
 // ---------------------------------------------------------------------------------------------
 // Web app entry points
@@ -185,6 +192,7 @@ function invalidField(set, nowMs) {
   if (typeof set.id !== 'string' || !ID_PATTERN.test(set.id)) return 'id';
   if (typeof set.date !== 'string' || !DATE_PATTERN.test(set.date)) return 'date';
   if (DAY_KEYS.indexOf(set.dayKey) < 0) return 'dayKey';
+  if (typeof set.routineId !== 'string' || !ROUTINE_ID_PATTERN.test(set.routineId)) return 'routineId';
   if (typeof set.exercise !== 'string' || set.exercise.trim() === '' || set.exercise.length > MAX_EXERCISE_CHARS) return 'exercise';
   if (!isNumberIn(set.setNumber, 0, 10000)) return 'setNumber';
   if (SIDES.indexOf(set.side) < 0) return 'side';
@@ -205,6 +213,7 @@ function cleanSet(set) {
     id: set.id,
     date: set.date,
     dayKey: set.dayKey,
+    routineId: set.routineId,
     exercise: set.exercise,
     setNumber: set.setNumber,
     side: set.side,
@@ -366,6 +375,8 @@ function rowToRecord(row, col, formatDate) {
     id: text('id'),
     date: dateCell instanceof Date ? (formatDate ? formatDate(dateCell) : dateCell.toISOString().slice(0, 10)) : text('date'),
     dayKey: text('dayKey'),
+    // '' for a row written before protocol 3: the app then derives the routine from dayKey.
+    routineId: text('routineId'),
     exercise: text('exercise'),
     setNumber: Number(cell('setNumber')),
     side: text('side'),
@@ -405,6 +416,7 @@ function recordToRow(record, col, width, baseRow) {
   };
   put('date', record.date);
   put('dayKey', record.dayKey);
+  put('routineId', record.routineId);
   put('exercise', record.exercise);
   put('setNumber', record.setNumber);
   put('side', record.side);

@@ -29,10 +29,31 @@ describe('parseRemoteSet', () => {
     expect(parseRemoteSet({ ...set, unit: 'stone' })).toBeNull();
     expect(parseRemoteSet({ ...set, weight: Number.NaN })).toBeNull();
     expect(parseRemoteSet({ ...set, updatedAt: '2026-01-05' })).toBeNull();
+    expect(parseRemoteSet({ ...set, dayKey: 'someday' })).toBeNull();
+    expect(parseRemoteSet({ ...set, routineId: 'Push Day' })).toBeNull();
+    expect(parseRemoteSet({ ...set, routineId: '=A1' })).toBeNull();
+    expect(parseRemoteSet({ ...set, routineId: 'x'.repeat(41) })).toBeNull();
+    expect(parseRemoteSet({ ...set, routineId: 7 })).toBeNull();
+  });
+  it('keeps the weekday and routine of a current row, weekends and own routines included', () => {
+    const set = makeSet({ id: 'a', date: '2026-01-24', dayKey: 'sat', routineId: 'legs-2' });
+    expect(parseRemoteSet(set)).toEqual(set);
+  });
+  it('gives a row written before protocol 3 the routine its day meant, and its real weekday', () => {
+    const { routineId: _routineId, ...old } = makeSet({ id: 'a', date: '2026-01-16', dayKey: 'fri', updatedAt: 50 });
+    // Friday was Hamstring, whatever the schedule says today.
+    expect(parseRemoteSet(old)).toEqual({ ...old, routineId: 'hamstring' });
+    // The Sheet returns '' for the missing column.
+    expect(parseRemoteSet({ ...old, routineId: '' })).toMatchObject({ dayKey: 'fri', routineId: 'hamstring', updatedAt: 50 });
+    expect(['mon', 'tue', 'wed', 'thu', 'fri'].map((dayKey) => parseRemoteSet({ ...old, dayKey })!.routineId)).toEqual(['push', 'pull', 'squat', 'upper', 'hamstring']);
+    // A Saturday session logged with Wednesday's template: the routine is Squat, the day Saturday.
+    expect(parseRemoteSet({ ...old, date: '2026-01-17', dayKey: 'wed' })).toMatchObject({ dayKey: 'sat', routineId: 'squat' });
+    // Nothing to derive a routine from.
+    expect(parseRemoteSet({ ...old, dayKey: 'sat' })).toBeNull();
   });
 });
 
-const reply = (payload: Record<string, unknown>) => JSON.stringify({ v: 2, ...payload });
+const reply = (payload: Record<string, unknown>) => JSON.stringify({ v: 3, ...payload });
 const sent = (call: { init?: RequestInit }) => JSON.parse(call.init!.body as string) as Record<string, unknown>;
 
 describe('apps script gateway', () => {

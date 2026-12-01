@@ -1,8 +1,8 @@
-import type { DayTemplate } from './types';
+import type { Routine } from './types';
 
-export const DEFAULT_TEMPLATES: DayTemplate[] = [
+export const DEFAULT_ROUTINES: Routine[] = [
   {
-    dayKey: 'mon',
+    id: 'push',
     title: 'PUSH',
     exercises: [
       'Press plano',
@@ -16,7 +16,7 @@ export const DEFAULT_TEMPLATES: DayTemplate[] = [
     ],
   },
   {
-    dayKey: 'tue',
+    id: 'pull',
     title: 'PULL',
     exercises: [
       'Pull over',
@@ -30,7 +30,7 @@ export const DEFAULT_TEMPLATES: DayTemplate[] = [
     ],
   },
   {
-    dayKey: 'wed',
+    id: 'squat',
     title: 'SQUAT',
     exercises: [
       'Sentadilla libre',
@@ -44,8 +44,8 @@ export const DEFAULT_TEMPLATES: DayTemplate[] = [
     ],
   },
   {
-    dayKey: 'thu',
-    title: 'UPPER',
+    id: 'upper',
+    title: 'TORSO',
     exercises: [
       'Press inclinado con barra',
       'Remo libre',
@@ -59,7 +59,7 @@ export const DEFAULT_TEMPLATES: DayTemplate[] = [
     ],
   },
   {
-    dayKey: 'fri',
+    id: 'hamstring',
     title: 'HAMSTRING',
     exercises: [
       'Curl femoral',

@@ -85,12 +85,12 @@ describe('groupSessions', () => {
       makeSet({ date: '2026-01-05', exercise: 'A', setNumber: 2, createdAt: 2 }),
       makeSet({ date: '2026-01-05', exercise: 'B', setNumber: 1, createdAt: 3 }),
       makeSet({ date: '2026-01-05', exercise: 'A', setNumber: 1, createdAt: 4 }),
-      makeSet({ date: '2026-01-12', exercise: 'C', dayKey: 'tue', createdAt: 5 }),
+      makeSet({ date: '2026-01-12', exercise: 'C', routineId: 'pull', createdAt: 5 }),
       makeSet({ date: '2026-01-12', exercise: 'C', deleted: true, createdAt: 6 }),
     ];
     const g = groupSessions(sets);
     expect(g.map((x) => x.date)).toEqual(['2026-01-12', '2026-01-05']);
-    expect(g[0].dayKey).toBe('tue');
+    expect(g[0].routineId).toBe('pull');
     expect(g[0].exercises[0].sets).toHaveLength(1);
     expect(g[1].exercises.map((e) => e.exercise)).toEqual(['A', 'B']);
     expect(g[1].exercises[0].sets.map((s) => s.setNumber)).toEqual([1, 2]);

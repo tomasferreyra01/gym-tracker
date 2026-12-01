@@ -7,6 +7,7 @@ export function makeSet(over: Partial<SetEntry> = {}): SetEntry {
     id: `id-${n}`,
     date: '2026-01-05',
     dayKey: 'mon',
+    routineId: 'push',
     exercise: 'Press plano',
     setNumber: 1,
     side: 'both',

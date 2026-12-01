@@ -1,7 +1,7 @@
 import { addDays } from './dates';
 import { bySetOrder, setLabels } from './sets';
 import { epley1RM, exerciseSeries, setVolumeKg, type SessionGroup } from './stats';
-import type { DayKey, SetEntry } from './types';
+import type { RoutineId, SetEntry } from './types';
 import { normalizeName, toKg } from './units';
 
 const live = (sets: SetEntry[]) => sets.filter((s) => !s.deleted);
@@ -116,7 +116,7 @@ export interface TodaySummary {
   progress: number;
   volumeKg: number;
   /**
-   * Volume change against the previous session of the same day template, like for like: the sets
+   * Volume change against the previous session of the same routine, like for like: the sets
    * done so far against the same number of sets of the same exercises last time. Undefined when
    * there is nothing comparable yet.
    */
@@ -132,9 +132,12 @@ export interface Dashboard {
   cards: ExerciseCard[];
 }
 
-/** The most recent date before `beforeDate` logged under a day template. */
-export function previousTemplateDate(sets: SetEntry[], dayKey: DayKey, beforeDate: string): string | undefined {
-  const date = live(sets).reduce((m, s) => (s.dayKey === dayKey && s.date < beforeDate && s.date > m ? s.date : m), '');
+/**
+ * The most recent date before `beforeDate` on which a routine was logged, whatever weekday that
+ * was: moving a routine to another day keeps its history.
+ */
+export function previousRoutineDate(sets: SetEntry[], routineId: RoutineId, beforeDate: string): string | undefined {
+  const date = live(sets).reduce((m, s) => (s.routineId === routineId && s.date < beforeDate && s.date > m ? s.date : m), '');
   return date || undefined;
 }
 
@@ -164,8 +167,8 @@ export function volumeChange(todaySets: SetEntry[], baselineSets: SetEntry[]): n
 }
 
 /** Everything the Log tab shows about today beyond the sets themselves. */
-export function buildDashboard(input: { sets: SetEntry[]; exercises: string[]; date: string; dayKey: DayKey; prIds: ReadonlySet<string> }): Dashboard {
-  const { exercises, date, dayKey, prIds } = input;
+export function buildDashboard(input: { sets: SetEntry[]; exercises: string[]; date: string; routineId: RoutineId; prIds: ReadonlySet<string> }): Dashboard {
+  const { exercises, date, routineId, prIds } = input;
   const sets = live(input.sets);
   const today = sets.filter((s) => s.date === date);
   const cards = exercises.map((exercise): ExerciseCard => {
@@ -183,7 +186,7 @@ export function buildDashboard(input: { sets: SetEntry[]; exercises: string[]; d
     };
   });
   const setsPlanned = cards.reduce((n, c) => n + c.planned, 0);
-  const baselineDate = previousTemplateDate(sets, dayKey, date);
+  const baselineDate = previousRoutineDate(sets, routineId, date);
   const stamps = today.map((s) => s.createdAt);
   return {
     cards,

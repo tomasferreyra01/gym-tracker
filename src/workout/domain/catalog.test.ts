@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildCatalog, findExisting, rankCatalog, resolveTyped, searchCatalog } from './catalog';
-import { DEFAULT_TEMPLATES } from './defaults';
+import { DEFAULT_ROUTINES } from './defaults';
 import { makeSet } from './testUtils';
 
 describe('catalog', () => {
   it('merges templates and logged sets without duplicates', () => {
-    const cat = buildCatalog(DEFAULT_TEMPLATES, [makeSet({ exercise: 'jalon unilateral' }), makeSet({ exercise: 'Nuevo' })]);
+    const cat = buildCatalog(DEFAULT_ROUTINES, [makeSet({ exercise: 'jalon unilateral' }), makeSet({ exercise: 'Nuevo' })]);
     expect(cat).toContain('Jalón unilateral');
     expect(cat).not.toContain('jalon unilateral');
     expect(cat).toContain('Nuevo');

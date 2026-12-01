@@ -3,17 +3,19 @@ import type {
   OutboxRepository,
   Ports,
   PrefsRepository,
+  ScheduleRepository,
   SessionPlanRepository,
   SetRepository,
   SyncState,
   SyncStateRepository,
   TemplateRepository,
 } from '../application/ports';
-import { DEFAULT_TEMPLATES } from '../domain/defaults';
-import { DAY_KEYS, type SetEntry } from '../domain/types';
+import { DEFAULT_ROUTINES } from '../domain/defaults';
+import { normalizeSchedule } from '../domain/schedule';
+import type { Routine, SetEntry } from '../domain/types';
 import { normalizeName } from '../domain/units';
 import { bySetOrder } from '../domain/sets';
-import { META_OUTBOX_SEQ, META_SYNC, planId, type Db, type DbSource } from './db';
+import { META_OUTBOX_SEQ, META_SCHEDULE, META_SYNC, planId, type Db, type DbSource } from './db';
 
 /** Transaction for anything that changes sets: the set, its outbox entry and the outbox counter commit together. */
 const writeTx = (db: Db) => db.transaction(['sets', 'outbox', 'meta'], 'readwrite');
@@ -124,30 +126,45 @@ export function createOutboxRepository(open: DbSource): OutboxRepository {
 }
 
 export function createTemplateRepository(open: DbSource): TemplateRepository {
-  const defaultFor = (dayKey: string) => DEFAULT_TEMPLATES.find((t) => t.dayKey === dayKey)!;
+  const seedIndex = (r: Routine) => DEFAULT_ROUTINES.findIndex((d) => d.id === r.id);
+  /** The seeded routines in their usual order, then the user's own by title. */
+  const byOrder = (a: Routine, b: Routine) => {
+    const [ia, ib] = [seedIndex(a), seedIndex(b)];
+    if (ia >= 0 || ib >= 0) return (ia < 0 ? Infinity : ia) - (ib < 0 ? Infinity : ib);
+    return a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
+  };
   return {
     async list() {
       const db = await open();
-      const stored = new Map((await db.getAll('templates')).map((t) => [t.dayKey, t]));
-      const missing = DAY_KEYS.filter((k) => !stored.has(k));
-      if (missing.length) {
-        const tx = db.transaction('templates', 'readwrite');
-        for (const k of missing) {
-          const seed = structuredClone(defaultFor(k));
-          stored.set(k, seed);
-          await tx.store.put(seed);
-        }
-        await tx.done;
-      }
-      return DAY_KEYS.map((k) => stored.get(k)!);
+      const stored = await db.getAll('templates');
+      if (stored.length) return stored.sort(byOrder);
+      const seeds = structuredClone(DEFAULT_ROUTINES);
+      const tx = db.transaction('templates', 'readwrite');
+      for (const seed of seeds) await tx.store.put(seed);
+      await tx.done;
+      return seeds;
     },
-    async save(t) {
-      await (await open()).put('templates', t);
+    async save(routine) {
+      await (await open()).put('templates', routine);
     },
-    async reset(dayKey) {
-      const seed = structuredClone(defaultFor(dayKey));
-      await (await open()).put('templates', seed);
-      return seed;
+    async reset(id) {
+      const seed = DEFAULT_ROUTINES.find((r) => r.id === id);
+      if (!seed) return undefined;
+      const fresh = structuredClone(seed);
+      await (await open()).put('templates', fresh);
+      return fresh;
+    },
+    async remove(id) {
+      await (await open()).delete('templates', id);
+    },
+  };
+}
+
+export function createScheduleRepository(open: DbSource): ScheduleRepository {
+  return {
+    load: async () => normalizeSchedule(await (await open()).get('meta', META_SCHEDULE)),
+    async save(schedule) {
+      await (await open()).put('meta', normalizeSchedule(schedule), META_SCHEDULE);
     },
   };
 }
@@ -163,14 +180,14 @@ export function createPrefsRepository(open: DbSource): PrefsRepository {
 
 export function createPlanRepository(open: DbSource): SessionPlanRepository {
   return {
-    async get(date, dayKey) {
-      const stored = await (await open()).get('plans', planId(date, dayKey));
+    async get(date, routineId) {
+      const stored = await (await open()).get('plans', planId(date, routineId));
       if (!stored) return undefined;
       const { id: _id, ...plan } = stored;
       return plan;
     },
     async save(p) {
-      await (await open()).put('plans', { ...p, id: planId(p.date, p.dayKey) });
+      await (await open()).put('plans', { ...p, id: planId(p.date, p.routineId) });
     },
   };
 }
@@ -197,6 +214,7 @@ export function createIdbPorts(db: Db | DbSource): Ports {
     sets: createSetRepository(open),
     outbox: createOutboxRepository(open),
     templates: createTemplateRepository(open),
+    schedule: createScheduleRepository(open),
     prefs: createPrefsRepository(open),
     plans: createPlanRepository(open),
     syncState: createSyncStateRepository(open),
