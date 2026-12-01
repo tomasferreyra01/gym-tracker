@@ -75,3 +75,5 @@ Replace the "RUTINA GYM 2026.xlsx" weekly-matrix spreadsheet with a mobile-first
 
 ## Next step
 Smoke test on device (including the T8 redesign in light and dark), then push to personal GitHub; T7 import deferred.
+
+- 2026-12-01: all commits re-authored to tomasferreyra01 <tomasferreyra62@gmail.com> before first push; hashes above predate the rewrite (map by commit subject). Publishing to github.com/tomasferreyra01/gym-tracker (public) with GitHub Pages via Actions.
