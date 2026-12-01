@@ -14,7 +14,7 @@ import { DEFAULT_ROUTINES } from '../domain/defaults';
 import { DEFAULT_WEEKLY_ORDER, normalizeOrder, orderFromSchedule } from '../domain/weeklyOrder';
 import type { Routine, SetEntry } from '../domain/types';
 import { normalizeName } from '../domain/units';
-import { bySetOrder } from '../domain/sets';
+import { bySetOrder, groupSets, isDrop, MAX_DROPS } from '../domain/sets';
 import { META_OUTBOX_SEQ, META_SCHEDULE, META_SYNC, META_WEEKLY_ORDER, planId, type Db, type DbSource } from './db';
 
 /** Transaction for anything that changes sets: the set, its outbox entry and the outbox counter commit together. */
@@ -38,6 +38,18 @@ async function nextSetNumber(tx: WriteTx, set: Pick<SetEntry, 'id' | 'date' | 'e
   return last + 1;
 }
 
+/** The live sets of the exercise of `set` on its date: what its set numbers and drops are read from. */
+async function exerciseDaySets(tx: WriteTx, set: Pick<SetEntry, 'date' | 'exercise'>): Promise<SetEntry[]> {
+  const key = normalizeName(set.exercise);
+  return (await tx.objectStore('sets').index('by-date').getAll(set.date)).filter((s) => !s.deleted && normalizeName(s.exercise) === key);
+}
+
+/** The drops of the set whose main segment is `main` (none for a drop). */
+async function dropsOf(tx: WriteTx, main: SetEntry): Promise<SetEntry[]> {
+  if (isDrop(main)) return [];
+  return groupSets(await exerciseDaySets(tx, main)).find((g) => g.main.id === main.id)?.drops ?? [];
+}
+
 /** Always moves forward, even when this device's clock is behind whoever wrote `previous`. */
 const stampAfter = (previous: number, now: number) => Math.max(now, previous + 1);
 
@@ -57,6 +69,43 @@ export function createSetRepository(open: DbSource): SetRepository {
       await tx.done;
       return set;
     },
+    async appendDrop(parentId, segment) {
+      const tx = writeTx(await open());
+      const parent = await tx.objectStore('sets').get(parentId);
+      if (!parent || parent.deleted) {
+        await tx.done;
+        return undefined;
+      }
+      const last = (await exerciseDaySets(tx, parent))
+        .filter((s) => s.side === parent.side && s.setNumber === parent.setNumber)
+        .reduce((max, s) => Math.max(max, s.drop ?? 0), 0);
+      if (last >= MAX_DROPS) {
+        await tx.done;
+        return undefined;
+      }
+      const { id, weight, unit, reps, rir, note, createdAt, updatedAt } = segment;
+      const set: SetEntry = {
+        id,
+        date: parent.date,
+        dayKey: parent.dayKey,
+        routineId: parent.routineId,
+        exercise: parent.exercise,
+        setNumber: parent.setNumber,
+        drop: last + 1,
+        side: parent.side,
+        weight,
+        unit,
+        reps,
+        ...(rir !== undefined ? { rir } : {}),
+        ...(note ? { note } : {}),
+        createdAt,
+        updatedAt,
+      };
+      await tx.objectStore('sets').put(set);
+      await enqueue(tx, [set.id]);
+      await tx.done;
+      return set;
+    },
     async update(id, now, change) {
       const tx = writeTx(await open());
       const cur = await tx.objectStore('sets').get(id);
@@ -65,10 +114,22 @@ export function createSetRepository(open: DbSource): SetRepository {
         return undefined;
       }
       const next: SetEntry = { ...change(cur), id, updatedAt: stampAfter(cur.updatedAt, now) };
-      // Moved to the other side: its old number may already be taken there.
-      if (next.side !== cur.side) next.setNumber = await nextSetNumber(tx, next);
-      await tx.objectStore('sets').put(next);
-      await enqueue(tx, [id]);
+      const changed = [next];
+      if (isDrop(cur)) {
+        // A drop is part of its set: it cannot leave it.
+        Object.assign(next, { side: cur.side, setNumber: cur.setNumber, drop: cur.drop });
+      } else {
+        if (cur.drop === undefined) delete next.drop;
+        else next.drop = cur.drop;
+        if (next.side !== cur.side) {
+          // Moved to the other side: its old number may already be taken there. Its drops follow.
+          const drops = await dropsOf(tx, cur);
+          next.setNumber = await nextSetNumber(tx, next);
+          for (const d of drops) changed.push({ ...d, side: next.side, setNumber: next.setNumber, updatedAt: stampAfter(d.updatedAt, now) });
+        }
+      }
+      for (const set of changed) await tx.objectStore('sets').put(set);
+      await enqueue(tx, changed.map((s) => s.id));
       await tx.done;
       return next;
     },
@@ -80,8 +141,10 @@ export function createSetRepository(open: DbSource): SetRepository {
         return undefined;
       }
       const next: SetEntry = { ...cur, deleted: true, updatedAt: stampAfter(cur.updatedAt, now) };
-      await tx.objectStore('sets').put(next);
-      await enqueue(tx, [id]);
+      // A drop without its set means nothing: the drops of a deleted main segment go with it.
+      const gone = cur.deleted ? [next] : [next, ...(await dropsOf(tx, cur)).map((d) => ({ ...d, deleted: true, updatedAt: stampAfter(d.updatedAt, now) }))];
+      for (const set of gone) await tx.objectStore('sets').put(set);
+      await enqueue(tx, gone.map((s) => s.id));
       await tx.done;
       return next;
     },

@@ -24,7 +24,7 @@
 const SHEET_NAME = 'sets';
 const TOKEN_PROPERTY = 'SYNC_TOKEN';
 /** Bumped when the request/response format changes; the app refuses to sync with another version. */
-const PROTOCOL_VERSION = 3;
+const PROTOCOL_VERSION = 4;
 /** A shorter secret is refused outright (generate one with: openssl rand -base64 32). */
 const MIN_TOKEN_LENGTH = 24;
 /** Request body limit in characters, checked before the body is parsed. */
@@ -39,6 +39,8 @@ const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const ROUTINE_ID_PATTERN = /^[a-z0-9-]{1,40}$/;
 const SIDES = ['both', 'left', 'right'];
 const UNITS = ['kg', 'lb'];
+/** Most drop segments one set may have. */
+const MAX_DROPS = 20;
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_EXERCISE_CHARS = 100;
@@ -46,11 +48,15 @@ const MAX_NOTE_CHARS = 500;
 
 /**
  * Column order for a new sheet. Columns are located by header name, so they can be reordered; a
- * column an existing sheet does not have yet (routineId, added in protocol 3) is appended at the
- * right on the next push.
+ * column an existing sheet does not have yet (routineId, added in protocol 3; drop, added in
+ * protocol 4) is appended at the right on the next push.
+ *
+ * `drop` is the position inside a drop set: empty for a normal set and for the first, heaviest
+ * segment; 1, 2… for the segments done right after it with less weight. Those rows share the
+ * `setNumber` of their first segment and count as one set.
  */
 const HEADERS = [
-  'date', 'dayKey', 'routineId', 'exercise', 'setNumber', 'side', 'weight', 'unit', 'reps', 'rir', 'note',
+  'date', 'dayKey', 'routineId', 'exercise', 'setNumber', 'drop', 'side', 'weight', 'unit', 'reps', 'rir', 'note',
   'deleted', 'updatedAt', 'createdAt', 'id', 'syncedAt',
 ];
 /** Stored as plain text so Sheets never reinterprets them (dates, ids, notes starting with "="). */
@@ -195,6 +201,7 @@ function invalidField(set, nowMs) {
   if (typeof set.routineId !== 'string' || !ROUTINE_ID_PATTERN.test(set.routineId)) return 'routineId';
   if (typeof set.exercise !== 'string' || set.exercise.trim() === '' || set.exercise.length > MAX_EXERCISE_CHARS) return 'exercise';
   if (!isNumberIn(set.setNumber, 0, 10000)) return 'setNumber';
+  if (set.drop !== undefined && set.drop !== null && !(isNumberIn(set.drop, 0, MAX_DROPS) && Math.floor(set.drop) === set.drop)) return 'drop';
   if (SIDES.indexOf(set.side) < 0) return 'side';
   if (!isNumberIn(set.weight, 0, 100000)) return 'weight';
   if (UNITS.indexOf(set.unit) < 0) return 'unit';
@@ -223,6 +230,7 @@ function cleanSet(set) {
     createdAt: set.createdAt,
     updatedAt: set.updatedAt,
   };
+  if (typeof set.drop === 'number' && set.drop > 0) clean.drop = set.drop;
   if (typeof set.rir === 'number') clean.rir = set.rir;
   if (typeof set.note === 'string' && set.note !== '') clean.note = set.note;
   if (set.deleted === true) clean.deleted = true;
@@ -387,6 +395,10 @@ function rowToRecord(row, col, formatDate) {
     updatedAt: toMillis(cell('updatedAt')),
     syncedAt: cell('syncedAt') instanceof Date ? cell('syncedAt').toISOString() : text('syncedAt'),
   };
+  // Empty for a main segment and for every row written before protocol 4: left out, which the app
+  // reads as 0. Anything that is not a number is passed on as it is, for the app to refuse.
+  const drop = cell('drop');
+  if (drop !== '' && drop !== null && drop !== undefined && Number(drop) !== 0) record.drop = isNaN(Number(drop)) ? String(drop) : Number(drop);
   const rir = cell('rir');
   if (rir !== '' && rir !== null && rir !== undefined && !isNaN(Number(rir))) record.rir = Number(rir);
   if (text('note') !== '') record.note = text('note');
@@ -419,6 +431,7 @@ function recordToRow(record, col, width, baseRow) {
   put('routineId', record.routineId);
   put('exercise', record.exercise);
   put('setNumber', record.setNumber);
+  put('drop', record.drop > 0 ? record.drop : '');
   put('side', record.side);
   put('weight', record.weight);
   put('unit', record.unit);

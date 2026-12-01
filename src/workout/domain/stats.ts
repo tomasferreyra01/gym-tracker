@@ -1,4 +1,4 @@
-import { bySetOrder } from './sets';
+import { bySetOrder, mainSets } from './sets';
 import type { SetEntry, Unit } from './types';
 import { normalizeName, toKg } from './units';
 
@@ -37,7 +37,7 @@ export interface WeeklyVolume {
   volumeKg: number;
 }
 
-/** Total kg x reps per week (Monday start), ascending. Optionally limited to one exercise. */
+/** Total kg x reps per week (Monday start), ascending, drops included. Optionally limited to one exercise. */
 export function weeklyVolume(sets: SetEntry[], exercise?: string): WeeklyVolume[] {
   const wanted = exercise ? normalizeName(exercise) : undefined;
   const totals = new Map<string, number>();
@@ -52,6 +52,8 @@ export function weeklyVolume(sets: SetEntry[], exercise?: string): WeeklyVolume[
 }
 
 export interface PersonalRecord {
+  /** id of the set that holds the record */
+  id: string;
   exercise: string;
   date: string;
   weightKg: number;
@@ -63,9 +65,10 @@ export interface PersonalRecord {
  * Ids of the sets that were a personal record when they were logged: a better estimated 1RM than
  * every earlier set of the exercise or, for a set without weight, more reps than every earlier
  * bodyweight set. The sets of an exercise's first day are never records: there was nothing to beat.
+ * Drops are done tired and with less weight on purpose: they neither set a record nor count as one.
  */
 export function prSetIds(sets: SetEntry[]): Set<string> {
-  const ordered = [...live(sets)].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt || a.setNumber - b.setNumber);
+  const ordered = mainSets(sets).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt || a.setNumber - b.setNumber);
   const tracks = new Map<string, { best: number; since: string }>();
   const ids = new Set<string>();
   for (const s of ordered) {
@@ -96,11 +99,11 @@ export interface ExerciseSession {
   topReps: number;
 }
 
-/** Per-session series (ascending by date) for one exercise, ready to chart. */
+/** Per-session series (ascending by date) for one exercise, ready to chart. Main segments only. */
 export function exerciseSeries(sets: SetEntry[], exercise: string): ExerciseSession[] {
   const wanted = normalizeName(exercise);
   const byDate = new Map<string, ExerciseSession>();
-  for (const s of live(sets)) {
+  for (const s of mainSets(sets)) {
     if (normalizeName(s.exercise) !== wanted) continue;
     const w = toKg(s.weight, s.unit);
     const cur = byDate.get(s.date) ?? { date: s.date, topWeightKg: 0, e1rmKg: null, topReps: 0 };
@@ -132,21 +135,21 @@ export interface ExerciseRecords {
   repsAtWeight: RepsAtWeight[];
 }
 
-/** All-time records for one exercise. Sets without reps are ignored. */
+/** All-time records for one exercise. Sets without reps and the drops of a drop set are ignored. */
 export function exerciseRecords(sets: SetEntry[], exercise: string): ExerciseRecords {
   const wanted = normalizeName(exercise);
   let bestE1rm: PersonalRecord | undefined;
   let heaviest: PersonalRecord | undefined;
   let mostReps: ExerciseRecords['mostReps'];
   const atWeight = new Map<string, RepsAtWeight>();
-  for (const s of live(sets)) {
+  for (const s of mainSets(sets)) {
     if (normalizeName(s.exercise) !== wanted || s.reps <= 0) continue;
     const weightKg = toKg(s.weight, s.unit);
     if (!mostReps || s.reps > mostReps.reps || (s.reps === mostReps.reps && weightKg > mostReps.weightKg)) {
       mostReps = { reps: s.reps, weightKg, date: s.date };
     }
     if (s.weight <= 0) continue; // bodyweight: no weight-based record
-    const rec: PersonalRecord = { exercise: s.exercise, date: s.date, weightKg, reps: s.reps, e1rmKg: setE1rmKg(s) };
+    const rec: PersonalRecord = { id: s.id, exercise: s.exercise, date: s.date, weightKg, reps: s.reps, e1rmKg: setE1rmKg(s) };
     if (rec.e1rmKg > 0 && (!bestE1rm || rec.e1rmKg > bestE1rm.e1rmKg)) bestE1rm = rec;
     if (!heaviest || weightKg > heaviest.weightKg || (weightKg === heaviest.weightKg && s.reps > heaviest.reps)) heaviest = rec;
     // Keyed by what was typed, so a converted value never shows up as "134.9 lb".
@@ -160,7 +163,7 @@ export function exerciseRecords(sets: SetEntry[], exercise: string): ExerciseRec
 /** Exercise names (first-seen spelling) ordered by number of live sets, most logged first. */
 export function exercisesByUsage(sets: SetEntry[]): string[] {
   const counts = new Map<string, { name: string; n: number }>();
-  for (const s of live(sets)) {
+  for (const s of mainSets(sets)) {
     const key = normalizeName(s.exercise);
     const cur = counts.get(key) ?? { name: s.exercise, n: 0 };
     cur.n += 1;

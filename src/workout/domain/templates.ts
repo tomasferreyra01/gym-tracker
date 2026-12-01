@@ -35,6 +35,22 @@ export interface SessionPlan {
   removed: string[];
   /** Replacements, shown where the template exercise they replace was. */
   swaps?: { from: string; to: string }[];
+  /**
+   * Sets the user decided to do today, per exercise (normalized name). Chosen on the spot, for
+   * this session only: the next session starts again from what was done last time.
+   */
+  planned?: Record<string, number>;
+}
+
+export const MIN_PLANNED_SETS = 1;
+export const MAX_PLANNED_SETS = 10;
+
+/** A number of sets as it can be planned: a whole number from 1 to 10. */
+export const clampPlannedSets = (n: number) => (Number.isFinite(n) ? Math.min(MAX_PLANNED_SETS, Math.max(MIN_PLANNED_SETS, Math.round(n))) : MIN_PLANNED_SETS);
+
+/** Today's number of sets for one exercise, decided by the user. */
+export function planSetsInPlan(plan: SessionPlan, exercise: string, count: number): SessionPlan {
+  return { ...plan, planned: { ...plan.planned, [normalizeName(exercise)]: clampPlannedSets(count) } };
 }
 
 export function emptyPlan(date: string, routineId: RoutineId): SessionPlan {

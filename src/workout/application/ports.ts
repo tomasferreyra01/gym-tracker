@@ -12,6 +12,9 @@ export interface OutboxEntry {
   seq: number;
 }
 
+/** What a drop segment brings of its own; everything else comes from the set it belongs to. */
+export type DropSegment = Pick<SetEntry, 'id' | 'weight' | 'unit' | 'reps' | 'rir' | 'note' | 'createdAt' | 'updatedAt'>;
+
 export interface SetRepository {
   /** Persist locally and enqueue an outbox entry atomically. */
   save(set: SetEntry): Promise<void>;
@@ -19,16 +22,29 @@ export interface SetRepository {
    * Store a new set, numbering it after the live sets of the same date, exercise and side. The
    * number is computed inside the write transaction, so concurrent calls never share one.
    */
-  append(set: Omit<SetEntry, 'setNumber'>): Promise<SetEntry>;
+  append(set: Omit<SetEntry, 'setNumber' | 'drop'>): Promise<SetEntry>;
+  /**
+   * Store a new drop segment of the set `parentId` belongs to (the main segment or any of its
+   * drops). The drop takes that set's date, weekday, routine, exercise, side and `setNumber`, and
+   * the next `drop` position, all read inside the write transaction: a drop never gets a set
+   * number of its own. Returns undefined when the parent does not exist or is deleted, or when
+   * the set already has MAX_DROPS drops.
+   */
+  appendDrop(parentId: string, segment: DropSegment): Promise<SetEntry | undefined>;
   /**
    * Read-modify-write of a live set in one transaction. `updatedAt` is stamped as
    * `max(now, stored + 1)`: it always moves forward, even if this device's clock is behind the
    * one that wrote the stored version, so the change is never discarded as stale by the remote.
    * A set moved to another side is renumbered after the sets already on that side, in the same
-   * transaction. Returns undefined when the set does not exist or is deleted.
+   * transaction, and takes its drops with it. A drop always stays on the side and number of its
+   * set. Returns undefined when the set does not exist or is deleted.
    */
   update(id: string, now: number, change: (current: SetEntry) => SetEntry): Promise<SetEntry | undefined>;
-  /** Soft delete (deleted + monotonic updatedAt, see `update`) and enqueue an outbox entry. */
+  /**
+   * Soft delete (deleted + monotonic updatedAt, see `update`) and enqueue an outbox entry.
+   * Deleting a main segment deletes its drops with it, each as its own tombstone, in the same
+   * transaction; deleting a drop removes that segment only.
+   */
   softDelete(id: string, now: number): Promise<SetEntry | undefined>;
   get(id: string): Promise<SetEntry | undefined>;
   /** Live (non-deleted) sets for a date, ordered by setNumber/createdAt. */

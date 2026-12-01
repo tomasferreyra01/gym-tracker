@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { epley1RM, prSetIds, setVolumeKg, weekStart, weeklyVolume } from './stats';
+import { epley1RM, exerciseRecords, exerciseSeries, exercisesByUsage, groupSessions, prSetIds, setVolumeKg, weekStart, weeklyVolume } from './stats';
 import { makeSet } from './testUtils';
 
 describe('epley1RM', () => {
@@ -82,5 +82,43 @@ describe('prSetIds', () => {
       makeSet({ id: 'w3', weight: 12.5, reps: 5, date: '2026-01-19' }),
     ];
     expect(ids(sets)).toEqual(['bw2', 'w3']);
+  });
+});
+
+describe('drop sets in stats', () => {
+  // Week 1: 60 x 8. Week 2: 62.5 x 8 followed by two drops; the first drop alone would beat week 1
+  // on reps (55 x 20) and the second is logged heavier than the main segment by mistake.
+  const sets = [
+    makeSet({ id: 'w1', date: '2026-01-05', weight: 60, reps: 8, createdAt: 1 }),
+    makeSet({ id: 'main', date: '2026-01-12', setNumber: 1, weight: 62.5, reps: 8, createdAt: 10 }),
+    makeSet({ id: 'drop1', date: '2026-01-12', setNumber: 1, drop: 1, weight: 55, reps: 20, createdAt: 11 }),
+    makeSet({ id: 'drop2', date: '2026-01-12', setNumber: 1, drop: 2, weight: 90, reps: 5, createdAt: 12 }),
+  ];
+
+  it('adds every segment to the volume', () => {
+    expect(weeklyVolume(sets)).toEqual([
+      { weekStart: '2026-01-05', volumeKg: 480 },
+      { weekStart: '2026-01-12', volumeKg: 62.5 * 8 + 55 * 20 + 90 * 5 },
+    ]);
+  });
+  it('never makes a drop a personal record, nor lets it raise the bar for later sets', () => {
+    expect([...prSetIds(sets)]).toEqual(['main']);
+    // 80 x 5 beats the main segment (62.5 x 8) but not the drop logged at 90 x 5: still a record.
+    const later = makeSet({ id: 'later', date: '2026-01-19', weight: 80, reps: 5, createdAt: 20 });
+    expect(prSetIds([...sets, later]).has('later')).toBe(true);
+  });
+  it('charts and records only the main segments', () => {
+    expect(exerciseSeries(sets, 'Press plano')[1]).toMatchObject({ topWeightKg: 62.5, topReps: 8 });
+    expect(exerciseSeries(sets, 'Press plano')[1].e1rmKg).toBeCloseTo(62.5 * (1 + 8 / 30), 5);
+    const records = exerciseRecords(sets, 'Press plano');
+    expect(records.heaviest).toMatchObject({ id: 'main', weightKg: 62.5, reps: 8 });
+    expect(records.bestE1rm).toMatchObject({ id: 'main' });
+    expect(records.mostReps).toMatchObject({ reps: 8 });
+    expect(records.repsAtWeight.map((r) => r.weight)).toEqual([62.5, 60]);
+  });
+  it('keeps the drops in the History session and counts usage by sets', () => {
+    expect(groupSessions(sets)[0].exercises[0].sets.map((s) => s.id)).toEqual(['main', 'drop1', 'drop2']);
+    const other = [1, 2, 3].map((n) => makeSet({ exercise: 'Remo T', setNumber: n }));
+    expect(exercisesByUsage([...sets, ...other])).toEqual(['Remo T', 'Press plano']); // 3 sets against 2, not against 4 rows
   });
 });

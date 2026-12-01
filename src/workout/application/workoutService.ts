@@ -2,6 +2,7 @@ import { buildCatalog, findExisting, rankCatalog } from '../domain/catalog';
 import {
   addToPlan,
   emptyPlan,
+  planSetsInPlan,
   resolveSessionExercises,
   swapInPlan,
   type SessionPlan,
@@ -11,9 +12,9 @@ import { dayKeyOf } from '../domain/dates';
 import { cleanRoutineTitle, newRoutineId } from '../domain/routines';
 import { defaultRoutine, doneThisWeek, removeFromOrder, suggestedRoutine, weekEnd, weekStart } from '../domain/weeklyOrder';
 import { buildDashboard, type Dashboard } from '../domain/dashboard';
-import { bySetOrder } from '../domain/sets';
+import { bySetOrder, mainSets } from '../domain/sets';
 import { prSetIds } from '../domain/stats';
-import { convertRounded, normalizeName } from '../domain/units';
+import { convertRounded, dropWeight, normalizeName } from '../domain/units';
 import type { Ports } from './ports';
 
 export interface DayPlan {
@@ -41,6 +42,9 @@ export interface LogSetInput {
   rir?: number;
   note?: string;
 }
+
+/** A drop segment as typed: everything else comes from the set it is added to. */
+export type LogDropInput = Pick<LogSetInput, 'weight' | 'unit' | 'reps' | 'rir' | 'note'>;
 
 export type SetPatch = Partial<Pick<SetEntry, 'weight' | 'unit' | 'reps' | 'rir' | 'note' | 'side'>>;
 
@@ -135,6 +139,13 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
     async addExtraExercise(date: string, routineId: RoutineId, name: string) {
       await ports.plans.save(addToPlan(await planFor(date, routineId), name));
     },
+    /**
+     * How many sets of an exercise the user means to do in this session (1 to 10). It belongs to
+     * the date and routine, like a swap: the next session starts from what was done last time.
+     */
+    async setPlannedSets(date: string, routineId: RoutineId, exercise: string, count: number) {
+      await ports.plans.save(planSetsInPlan(await planFor(date, routineId), exercise, count));
+    },
 
     // ---- catalog & prefs ----
     getCatalog,
@@ -158,9 +169,9 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
      * and the ids of the sets that were a personal record when logged (see `prSetIds`).
      */
     async getDashboard(date: string, routineId: RoutineId, exercises: string[]): Promise<Dashboard & { prIds: Set<string> }> {
-      const sets = await ports.sets.listAll();
+      const [sets, plan] = await Promise.all([ports.sets.listAll(), planFor(date, routineId)]);
       const prIds = prSetIds(sets);
-      return { ...buildDashboard({ sets, exercises, date, routineId, prIds }), prIds };
+      return { ...buildDashboard({ sets, exercises, date, routineId, prIds, chosen: plan.planned }), prIds };
     },
 
     logSet(input: LogSetInput): Promise<SetEntry> {
@@ -182,6 +193,28 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
         updatedAt: ts,
       });
     },
+    /**
+     * Adds a drop segment to the set `parentId` belongs to. The repository gives it that set's
+     * number and side and the next drop position, inside the write transaction. Undefined when
+     * the set is gone or already has as many drops as the Sheet accepts.
+     */
+    logDrop(parentId: string, input: LogDropInput): Promise<SetEntry | undefined> {
+      const ts = now();
+      return ports.sets.appendDrop(parentId, {
+        id: newId(),
+        weight: input.weight,
+        unit: input.unit,
+        reps: input.reps,
+        ...(input.rir !== undefined ? { rir: input.rir } : {}),
+        ...(input.note ? { note: input.note } : {}),
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    },
+    /** Prefill for a drop after `previous`: about 20% lighter, the same reps. */
+    suggestDrop(previous: Pick<SetEntry, 'weight' | 'unit' | 'reps'>): SetSuggestion {
+      return { weight: dropWeight(previous.weight, previous.unit), reps: previous.reps };
+    },
     updateSet(id: string, patch: SetPatch): Promise<SetEntry | undefined> {
       return ports.sets.update(id, now(), (cur) => {
         const next: SetEntry = { ...cur, ...patch };
@@ -197,17 +230,18 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
      * 1. today's set with the same number on the other side (the right arm mirrors the left);
      * 2. the last set today on the same side;
      * 3. the first set of the previous session on that side, else that session's first set.
-     * Weight is converted if the unit changed.
+     * Weight is converted if the unit changed. Only main segments are looked at: the next set
+     * starts from what the last one started with, not from the weight a drop ended on.
      */
     async suggestNext(date: string, exercise: string, side: Side, unit: Unit): Promise<SetSuggestion | undefined> {
-      const today = await exerciseSetsOn(date, exercise);
+      const today = mainSets(await exerciseSetsOn(date, exercise));
       const sameSide = today.filter((s) => s.side === side);
       const otherSide = side === 'both' ? [] : today.filter((s) => s.side !== side && s.side !== 'both');
       let source: SetEntry | undefined = otherSide[sameSide.length] ?? sameSide[sameSide.length - 1];
       if (!source) {
-        const prev = await previousSession(exercise, date);
-        const prevSide = prev?.sets.filter((s) => s.side === side) ?? [];
-        source = (prevSide.length ? prevSide : (prev?.sets ?? []))[0];
+        const prev = mainSets((await previousSession(exercise, date))?.sets ?? []);
+        const prevSide = prev.filter((s) => s.side === side);
+        source = (prevSide.length ? prevSide : prev)[0];
       }
       if (!source) return undefined;
       return { weight: convertRounded(source.weight, source.unit, unit), reps: source.reps };

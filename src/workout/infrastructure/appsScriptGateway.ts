@@ -2,6 +2,7 @@ import { SyncError, type PullResult, type PushResult, type RejectedChange, type 
 import { syncUrlProblem } from '../application/syncUrl';
 import { dayKeyOf } from '../domain/dates';
 import { legacyRoutineId } from '../domain/routines';
+import { MAX_DROPS } from '../domain/sets';
 import { DAY_KEYS, ROUTINE_ID_PATTERN, type DayKey, type RoutineId, type SetEntry, type Side, type Unit } from '../domain/types';
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
@@ -25,6 +26,15 @@ function remoteRoutine(r: Record<string, unknown>, date: string): { dayKey: DayK
   return DAY_KEYS.includes(r.dayKey as DayKey) ? { dayKey: r.dayKey as DayKey, routineId: r.routineId } : undefined;
 }
 
+/**
+ * The drop position of a remote record: 0 when the row has none (every row written before
+ * protocol 4, and every main segment). Undefined when the cell holds something else.
+ */
+function remoteDrop(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === '') return 0;
+  return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw <= MAX_DROPS ? raw : undefined;
+}
+
 /** Validates a record coming from the Sheet; anything malformed (hand-edited rows) is dropped. */
 export function parseRemoteSet(raw: unknown): SetEntry | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -36,6 +46,8 @@ export function parseRemoteSet(raw: unknown): SetEntry | null {
   if (typeof r.exercise !== 'string' || !r.exercise.trim()) return null;
   if (!SIDES.includes(r.side as Side) || !UNITS.includes(r.unit as Unit)) return null;
   if (!isNum(r.setNumber) || !isNum(r.weight) || !isNum(r.reps) || !isNum(r.createdAt) || !isNum(r.updatedAt)) return null;
+  const drop = remoteDrop(r.drop);
+  if (drop === undefined) return null;
   return {
     id: r.id,
     date: r.date,
@@ -43,6 +55,7 @@ export function parseRemoteSet(raw: unknown): SetEntry | null {
     routineId: placed.routineId,
     exercise: r.exercise,
     setNumber: r.setNumber,
+    ...(drop > 0 ? { drop } : {}),
     side: r.side as Side,
     weight: r.weight,
     unit: r.unit as Unit,
@@ -62,7 +75,7 @@ function parseSets(raw: unknown): { sets: SetEntry[]; dropped: number } {
 }
 
 /** Must match PROTOCOL_VERSION in apps-script/Code.gs. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 const OUTDATED_SCRIPT =
   'The Apps Script is out of date: paste the current Code.gs and deploy it as a new version (see apps-script/README.md)';

@@ -43,6 +43,22 @@ export function convertRounded(weight: number, from: Unit, to: Unit): number {
   return Math.max(FINE_STEP, roundToStep(exact, FINE_STEP));
 }
 
+/** How much of the weight stays on for the next segment of a drop set. */
+export const DROP_FACTOR = 0.8;
+
+/**
+ * Weight suggested for a drop: about 20% less than the segment before it, rounded to the unit's
+ * plate step. Light loads move in 0.5 steps; the result is lower than `weight` whenever something
+ * lower exists and never reaches zero. Bodyweight (0) stays bodyweight.
+ */
+export function dropWeight(weight: number, unit: Unit): number {
+  if (weight <= 0) return 0;
+  const exact = weight * DROP_FACTOR;
+  const step = weightStep(unit);
+  const rounded = exact >= 2 * step ? roundToStep(exact, step) : Math.max(FINE_STEP, roundToStep(exact, FINE_STEP));
+  return rounded < weight ? rounded : Math.max(FINE_STEP, roundToStep(weight - FINE_STEP, FINE_STEP));
+}
+
 /** Collapse case/accents/whitespace so "Jalón  uni" and "jalon uni" compare equal. */
 export function normalizeName(name: string): string {
   return name

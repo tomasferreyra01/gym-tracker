@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addExercise, addToPlan, emptyPlan, moveExercise, removeExercise, removeFromPlan, resolveSessionExercises, swapInPlan } from './templates';
+import { addExercise, addToPlan, emptyPlan, planSetsInPlan, moveExercise, removeExercise, removeFromPlan, resolveSessionExercises, swapInPlan } from './templates';
 import { makeSet } from './testUtils';
 import type { Routine } from './types';
 
@@ -55,5 +55,17 @@ describe('session plan', () => {
     expect(plan.removed).toEqual([]);
     plan = addToPlan(addToPlan(plan, 'N'), 'n');
     expect(plan.added).toEqual(['b', 'N']);
+  });
+});
+
+describe("today's set count in the session plan", () => {
+  it('is kept per exercise whatever the spelling, within 1 to 10, leaving the rest of the plan alone', () => {
+    let plan = addToPlan(emptyPlan('2026-01-05', 'push'), 'Dips');
+    plan = planSetsInPlan(plan, 'Jalón uni', 2);
+    plan = planSetsInPlan(plan, 'jalon  UNI', 4);
+    plan = planSetsInPlan(plan, 'Abs', 0);
+    plan = planSetsInPlan(plan, 'Dips', 99);
+    expect(plan.planned).toEqual({ 'jalon uni': 4, abs: 1, dips: 10 });
+    expect(plan.added).toEqual(['Dips']);
   });
 });

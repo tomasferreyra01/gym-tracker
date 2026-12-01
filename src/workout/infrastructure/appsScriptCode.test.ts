@@ -140,6 +140,8 @@ describe('Code.gs validation (S1)', () => {
     // Protocol 3: any weekday, and routines of the user's own.
     expect(gs.invalidField({ ...valid, date: '2026-01-24', dayKey: 'sat', routineId: 'legs-2' }, NOW)).toBe('');
     expect(gs.invalidField({ ...valid, routineId: 'x'.repeat(40) }, NOW)).toBe('');
+    // Protocol 4: a drop position from 0 to 20, or none at all.
+    for (const drop of [undefined, null, 0, 1, 20]) expect(gs.invalidField({ ...valid, drop }, NOW)).toBe('');
   });
 
   it.each([
@@ -161,6 +163,12 @@ describe('Code.gs validation (S1)', () => {
     ['exercise', { exercise: 'x'.repeat(101) }],
     ['setNumber', { setNumber: '=1+1' }],
     ['setNumber', { setNumber: -1 }],
+    ['drop', { drop: 1.5 }],
+    ['drop', { drop: -1 }],
+    ['drop', { drop: 21 }],
+    ['drop', { drop: '1' }],
+    ['drop', { drop: '=1+1' }],
+    ['drop', { drop: Number.NaN }],
     ['side', { side: 'up' }],
     ['weight', { weight: '=IMPORTXML("http://evil.example","//a")' }],
     ['weight', { weight: Number.POSITIVE_INFINITY }],
@@ -271,13 +279,13 @@ describe('Code.gs request handling (S2, S3, S8)', () => {
   });
 
   it('answers with the protocol version and flags the errors a retry cannot fix', () => {
-    expect(gs.answer(() => ({ ok: true }))).toEqual({ ok: true, v: 3 });
-    expect(gs.answer(() => gs.verifyToken(TOKEN, 'nope') as never)).toEqual({ ok: false, error: 'unauthorized', permanent: true, v: 3 });
+    expect(gs.answer(() => ({ ok: true }))).toEqual({ ok: true, v: 4 });
+    expect(gs.answer(() => gs.verifyToken(TOKEN, 'nope') as never)).toEqual({ ok: false, error: 'unauthorized', permanent: true, v: 4 });
     expect(gs.answer(() => gs.parseRequest('x'.repeat(200_001)) as never)).toMatchObject({ ok: false, error: 'payload too large', permanent: true });
     const transient = gs.answer(() => {
       throw new Error('Lock timeout');
     });
-    expect(transient).toEqual({ ok: false, error: 'Lock timeout', v: 3 });
+    expect(transient).toEqual({ ok: false, error: 'Lock timeout', v: 4 });
   });
 });
 
@@ -378,6 +386,52 @@ describe('Code.gs row mapping', () => {
     expect(back).not.toHaveProperty('rir');
     expect(back).not.toHaveProperty('note');
     expect(parseRemoteSet(back)).toEqual(set);
+  });
+
+  it('round-trips a drop set: every segment its own row, the drop column empty for the main one', () => {
+    const col = gs.columnMap(gs.HEADERS);
+    expect(gs.HEADERS.indexOf('drop')).toBe(gs.HEADERS.indexOf('setNumber') + 1);
+    const main = makeSet({ id: 'm', setNumber: 2, weight: 72.5, reps: 9, updatedAt: 10 });
+    const drop = makeSet({ id: 'd', setNumber: 2, drop: 1, weight: 57.5, reps: 6, updatedAt: 11 });
+    const records: Record<string, Rec> = {};
+    expect(apply(records, [{ op: 'upsert', set: main }, { op: 'upsert', set: { ...drop, extra: 'x' } }, { op: 'upsert', set: { ...main, id: 'zero', drop: 0 } }], T1)).toMatchObject({ applied: 3, rejected: [] });
+    expect(records.d.drop).toBe(1);
+    expect('drop' in records.m).toBe(false);
+    expect('drop' in records.zero).toBe(false); // 0 is a main segment: stored like one
+    const rows = ['m', 'd'].map((id) => gs.recordToRow(records[id], col, gs.HEADERS.length, null));
+    expect(rows.map((r) => [r[col.setNumber], r[col.drop]])).toEqual([[2, ''], [2, 1]]);
+    expect(rows.map((r) => parseRemoteSet(gs.rowToRecord(r, col)))).toEqual([main, drop]);
+    // A delete of the main segment arrives with one tombstone per segment.
+    expect(apply(records, [{ op: 'delete', id: 'm', updatedAt: 20, set: main }, { op: 'delete', id: 'd', updatedAt: 21, set: drop }], T2).applied).toBe(2);
+    expect(records.d).toMatchObject({ deleted: true, drop: 1, setNumber: 2 });
+    // An out-of-range drop is refused by name and blocks nothing else.
+    expect(apply(records, [{ op: 'upsert', set: { ...drop, id: 'bad', drop: 99 } }, { op: 'upsert', set: makeSet({ id: 'ok' }) }], T2)).toMatchObject({ applied: 1, rejected: [{ id: 'bad', reason: 'drop' }] });
+  });
+
+  it('reads a sheet from before protocol 4: rows without the drop column are main segments, and the column is appended', () => {
+    const before = gs.HEADERS.filter((h) => h !== 'drop');
+    const oldCol = gs.columnMap(before);
+    const old = makeSet({ id: 'a', updatedAt: 10 });
+    const oldRow = gs.recordToRow({ ...old, syncedAt: T1 }, oldCol, before.length, null);
+    expect(oldRow).toHaveLength(before.length);
+    const pulled = gs.rowToRecord(oldRow, oldCol);
+    expect('drop' in pulled).toBe(false);
+    expect(parseRemoteSet(pulled)).toEqual(old); // nothing to migrate, nothing sent again
+
+    // The first push after the update appends the header; old rows keep an empty cell there.
+    const after = [...before, 'drop'];
+    const col = gs.columnMap(after);
+    expect(parseRemoteSet(gs.rowToRecord([...oldRow, ''], col))).toEqual(old);
+    const records: Record<string, Rec> = { a: pulled };
+    const drop = makeSet({ id: 'a-drop', drop: 1, weight: 80, updatedAt: 11 });
+    expect(apply(records, [{ op: 'upsert', set: drop }], T2)).toMatchObject({ applied: 1, rejected: [] });
+    const row = gs.recordToRow(records['a-drop'], col, after.length, null);
+    expect(row[col.drop]).toBe(1);
+    expect(parseRemoteSet(gs.rowToRecord(row, col))).toEqual(drop);
+    // A cell someone typed into: a zero is a main segment, text is passed on for the app to refuse.
+    expect(parseRemoteSet(gs.rowToRecord([...oldRow, 0], col))).toEqual(old);
+    expect(parseRemoteSet(gs.rowToRecord([...oldRow, '2'], col))).toMatchObject({ drop: 2 });
+    expect(parseRemoteSet(gs.rowToRecord([...oldRow, 'second'], col))).toBeNull();
   });
 
   it('reads a sheet from before protocol 3 and fills the routine column appended at its right', () => {

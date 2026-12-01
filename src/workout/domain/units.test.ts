@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertRounded, convertWeight, kgToLb, lbToKg, normalizeName, roundToStep, toKg, weightStep } from './units';
+import { dropWeight, convertRounded, convertWeight, kgToLb, lbToKg, normalizeName, roundToStep, toKg, weightStep } from './units';
 
 describe('units', () => {
   it('converts lb to kg with the exact factor', () => {
@@ -37,5 +37,25 @@ describe('units', () => {
   it('normalizeName ignores case, accents and spacing', () => {
     expect(normalizeName('  Jalón   UNI ')).toBe('jalon uni');
     expect(normalizeName('Jalon uni')).toBe('jalon uni');
+  });
+});
+
+describe('dropWeight', () => {
+  it('takes about 20% off and rounds to the plate step of the unit', () => {
+    expect(dropWeight(72.5, 'kg')).toBe(57.5);
+    expect(dropWeight(57.5, 'kg')).toBe(45);
+    expect(dropWeight(100, 'kg')).toBe(80);
+    expect(dropWeight(135, 'lb')).toBe(110);
+    expect(dropWeight(10, 'kg')).toBe(7.5);
+  });
+  it('moves light loads in 0.5 steps, always down when it can, and never to zero', () => {
+    expect(dropWeight(5, 'kg')).toBe(4);
+    expect(dropWeight(2.5, 'kg')).toBe(2);
+    expect(dropWeight(1, 'kg')).toBe(0.5);
+    expect(dropWeight(0.5, 'kg')).toBe(0.5);
+    expect(dropWeight(5, 'lb')).toBe(4);
+  });
+  it('leaves bodyweight alone', () => {
+    expect(dropWeight(0, 'kg')).toBe(0);
   });
 });

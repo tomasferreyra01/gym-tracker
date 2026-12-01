@@ -86,6 +86,7 @@ red = error (details in Settings).
 | `date`, `dayKey` | Training date (YYYY-MM-DD) and its weekday (mon…sun) |
 | `routineId` | The routine the set belongs to (`push`, `pull`, `squat`, `upper`, `hamstring`, or one you created) |
 | `exercise`, `setNumber`, `side` | Exercise, set number, `both` / `left` / `right` |
+| `drop` | Empty for a normal set. In a drop set (weight lowered without resting), the first, heaviest part is empty and the parts after it are `1`, `2`…; all of them share one `setNumber` and are one set |
 | `weight`, `unit`, `reps`, `rir`, `note` | What you logged |
 | `deleted` | `TRUE` when the set was deleted in the app (the row is kept on purpose) |
 | `updatedAt`, `createdAt`, `id`, `syncedAt` | Bookkeeping used by sync — leave as is |
@@ -95,8 +96,10 @@ Tips:
 - Treat the `sets` tab as **read-only**. Edits made directly in the Sheet are not picked up by
   the app and can be overwritten. Change or delete sets in the app instead.
 - Sorting, filtering, reordering columns and adding your own columns to the right are fine (formulas in them are kept when the app updates a row).
-- Do your analysis in **another tab** (pivot tables, charts, `=QUERY(sets!A:P, …)`), and filter
+- Do your analysis in **another tab** (pivot tables, charts, `=QUERY(sets!A:Q, …)`), and filter
   out rows where `deleted` is `TRUE`.
+- To count sets, or to look for your heaviest one, use only the rows where `drop` is empty. To
+  add up volume (weight × reps), use all of them.
 - Do not rename the `sets` tab or the header cells.
 
 ## Updating the script later
@@ -115,6 +118,26 @@ URL stays the same:
 Do **not** use "New deployment" for updates: that creates a different URL, and you would have to
 paste the new one into the app. Saving the code alone is not enough either — the `/exec` URL
 keeps running the last deployed version.
+
+### Upgrading to protocol 4 (drop sets)
+
+The app can log drop sets: a set whose weight is lowered once or more without resting. Each part
+is a row of its own, and the new `drop` column says which part it is. The script has to be
+updated once, as described above (paste the new `Code.gs`, **Manage deployments → Edit → New
+version → Deploy**, then **Settings → Sync now** in the app). What happens then:
+
+- The first push adds a `drop` column at the right end of the `sets` tab (new sheets get it next
+  to `setNumber`). You can drag it wherever you like: columns are found by their header.
+- Nothing is sent again and no existing row changes. Rows written before the update keep an
+  empty `drop`, which means "a normal set", exactly what they are.
+- A set with two drops is three rows with the same `setNumber`: `drop` empty, `1` and `2`. If
+  you count rows to count sets, count only the ones with an empty `drop`.
+- The script accepts whole numbers from 0 to 20 in `drop` and refuses anything else (the app
+  lists such a set under "Not accepted").
+
+Until the script is updated the app shows `The Apps Script is out of date` and keeps the sets on
+the phone; nothing is lost. If you skipped the protocol 3 update, this one covers it: read the
+next section too.
 
 ### Upgrading to protocol version 3 (routines)
 

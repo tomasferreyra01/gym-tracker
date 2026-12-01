@@ -1,5 +1,5 @@
 import { addDays } from './dates';
-import { bySetOrder, setLabels } from './sets';
+import { bySetOrder, groupSets, mainSets, setLabels, type SetGroup } from './sets';
 import { epley1RM, exerciseSeries, setVolumeKg, type SessionGroup } from './stats';
 import type { RoutineId, SetEntry } from './types';
 import { normalizeName, toKg } from './units';
@@ -10,10 +10,15 @@ const sameName = (a: string, b: string) => normalizeName(a) === normalizeName(b)
 /** Sets to aim for when an exercise has no earlier session to copy. */
 export const DEFAULT_PLANNED_SETS = 3;
 
-/** Sets planned for an exercise today: as many as its previous session had, else the default. */
-export function plannedSets(previousSession: SetEntry[] | undefined): number {
-  const n = previousSession ? live(previousSession).length : 0;
-  return n > 0 ? n : DEFAULT_PLANNED_SETS;
+/**
+ * Sets planned for an exercise today: the number the user chose today, else as many as its
+ * previous session had, else the default. It is never below the sets already done: an extra set
+ * raises the plan with it, so the count never reads 4/3.
+ */
+export function plannedSets(previousSession: SetEntry[] | undefined, chosen?: number, done = 0): number {
+  const before = previousSession ? mainSets(previousSession).length : 0;
+  const plan = chosen !== undefined && chosen > 0 ? chosen : before > 0 ? before : DEFAULT_PLANNED_SETS;
+  return Math.max(plan, done);
 }
 
 /** The sets of the most recent day before `beforeDate` on which the exercise was logged. */
@@ -80,13 +85,14 @@ export interface SetComparison {
   trend?: Trend;
 }
 
-/** Today's sets next to the previous session's, paired by side and position. */
+/** Today's sets next to the previous session's, paired by side and position (main segments). */
 export function compareSets(today: SetEntry[], previous: SetEntry[]): SetComparison[] {
   const rows = new Map<string, SetComparison>();
   const place = (sets: SetEntry[], slot: 'today' | 'previous') => {
     const labels = setLabels(sets);
-    for (const s of live(sets).sort(bySetOrder)) {
-      const label = labels.get(s.id)!;
+    for (const s of mainSets(sets).sort(bySetOrder)) {
+      const label = labels.get(s.id);
+      if (!label) continue;
       rows.set(label, { ...(rows.get(label) ?? { label }), [slot]: s });
     }
   };
@@ -101,7 +107,7 @@ export interface ExerciseCard {
   exercise: string;
   planned: number;
   done: number;
-  /** sets logged reached the plan */
+  /** sets logged reached the plan (`done >= planned`, and at least one set) */
   complete: boolean;
   spark: Sparkline;
   trend?: Trend;
@@ -142,17 +148,20 @@ export function previousRoutineDate(sets: SetEntry[], routineId: RoutineId, befo
 }
 
 const volume = (sets: SetEntry[]) => sets.reduce((sum, s) => sum + setVolumeKg(s), 0);
+/** A set with its drops: every segment moved weight. */
+const groupVolume = (groups: SetGroup[]) => groups.reduce((sum, g) => sum + volume([g.main, ...g.drops]), 0);
 
 /**
  * Like-for-like volume change: for every exercise done today that was also done in the baseline
  * session, today's sets against the first as many sets back then. Mid-session this answers "am I
- * ahead of last time?" instead of comparing a half-finished day with a finished one.
+ * ahead of last time?" instead of comparing a half-finished day with a finished one. A set counts
+ * with its drops on both sides.
  */
 export function volumeChange(todaySets: SetEntry[], baselineSets: SetEntry[]): number | undefined {
   const byName = (sets: SetEntry[]) => {
     const groups = new Map<string, SetEntry[]>();
-    for (const s of live(sets).sort(bySetOrder)) groups.set(normalizeName(s.exercise), [...(groups.get(normalizeName(s.exercise)) ?? []), s]);
-    return groups;
+    for (const s of live(sets)) groups.set(normalizeName(s.exercise), [...(groups.get(normalizeName(s.exercise)) ?? []), s]);
+    return new Map([...groups].map(([name, mine]) => [name, groupSets(mine)]));
   };
   const before = byName(baselineSets);
   let now = 0;
@@ -160,26 +169,34 @@ export function volumeChange(todaySets: SetEntry[], baselineSets: SetEntry[]): n
   for (const [name, sets] of byName(todaySets)) {
     const matched = before.get(name);
     if (!matched) continue;
-    now += volume(sets);
-    then += volume(matched.slice(0, sets.length));
+    now += groupVolume(sets);
+    then += groupVolume(matched.slice(0, sets.length));
   }
   return relativeChange(then, now);
 }
 
 /** Everything the Log tab shows about today beyond the sets themselves. */
-export function buildDashboard(input: { sets: SetEntry[]; exercises: string[]; date: string; routineId: RoutineId; prIds: ReadonlySet<string> }): Dashboard {
-  const { exercises, date, routineId, prIds } = input;
+export function buildDashboard(input: {
+  sets: SetEntry[];
+  exercises: string[];
+  date: string;
+  routineId: RoutineId;
+  prIds: ReadonlySet<string>;
+  /** sets chosen for today per exercise (normalized name), see `SessionPlan.planned` */
+  chosen?: Readonly<Record<string, number>>;
+}): Dashboard {
+  const { exercises, date, routineId, prIds, chosen = {} } = input;
   const sets = live(input.sets);
   const today = sets.filter((s) => s.date === date);
   const cards = exercises.map((exercise): ExerciseCard => {
-    const mine = today.filter((s) => sameName(s.exercise, exercise));
-    const planned = plannedSets(previousExerciseSession(sets, exercise, date));
+    const mine = mainSets(today.filter((s) => sameName(s.exercise, exercise)));
+    const planned = plannedSets(previousExerciseSession(sets, exercise, date), chosen[normalizeName(exercise)], mine.length);
     const spark = sparkline(sets, exercise);
     return {
       exercise,
       planned,
       done: mine.length,
-      complete: mine.length >= planned,
+      complete: mine.length > 0 && mine.length >= planned,
       spark,
       trend: sparkTrend(spark.values),
       prCount: mine.filter((s) => prIds.has(s.id)).length,
@@ -188,12 +205,14 @@ export function buildDashboard(input: { sets: SetEntry[]; exercises: string[]; d
   const setsPlanned = cards.reduce((n, c) => n + c.planned, 0);
   const baselineDate = previousRoutineDate(sets, routineId, date);
   const stamps = today.map((s) => s.createdAt);
+  // A set with drops is one set; its drops only add to the volume.
+  const setsDone = mainSets(today).length;
   return {
     cards,
     summary: {
-      setsDone: today.length,
+      setsDone,
       setsPlanned,
-      progress: setsPlanned > 0 ? Math.min(1, today.length / setsPlanned) : 0,
+      progress: setsPlanned > 0 ? Math.min(1, setsDone / setsPlanned) : 0,
       volumeKg: volume(today),
       volumeChange: baselineDate ? volumeChange(today, sets.filter((s) => s.date === baselineDate)) : undefined,
       prCount: today.filter((s) => prIds.has(s.id)).length,
@@ -231,7 +250,7 @@ export function sessionStats(session: SessionGroup, prIds: ReadonlySet<string>):
   const stamps = sets.map((s) => s.createdAt);
   const span = stamps.length ? Math.max(...stamps) - Math.min(...stamps) : 0;
   return {
-    sets: sets.length,
+    sets: mainSets(sets).length,
     volumeKg: volume(sets),
     prCount: sets.filter((s) => prIds.has(s.id)).length,
     ...(span >= 60_000 && span <= MAX_SESSION_MS ? { durationMs: span } : {}),

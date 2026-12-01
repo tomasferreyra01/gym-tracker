@@ -29,6 +29,20 @@ describe('plannedSets', () => {
     expect(plannedSets(undefined)).toBe(3);
     expect(plannedSets([])).toBe(3);
   });
+  it("takes today's choice over the previous session and over the default", () => {
+    const four = [makeSet(), makeSet(), makeSet(), makeSet()];
+    expect(plannedSets(four, 2)).toBe(2);
+    expect(plannedSets(undefined, 5)).toBe(5);
+    expect(plannedSets(four, undefined)).toBe(4);
+  });
+  it('rises with the sets done, so an extra set never reads 4/3', () => {
+    expect(plannedSets(undefined, undefined, 4)).toBe(4);
+    expect(plannedSets([makeSet(), makeSet()], 2, 3)).toBe(3);
+    expect(plannedSets(undefined, 5, 3)).toBe(5);
+  });
+  it('counts a drop set of the previous session as one set', () => {
+    expect(plannedSets([makeSet({ setNumber: 1 }), makeSet({ setNumber: 1, drop: 1 }), makeSet({ setNumber: 1, drop: 2 }), makeSet({ setNumber: 2 })])).toBe(2);
+  });
 });
 
 describe('previousExerciseSession', () => {
@@ -114,6 +128,18 @@ describe('volumeChange', () => {
     const today = [makeSet({ setNumber: 1, weight: 100, reps: 10 }), makeSet({ setNumber: 2, weight: 100, reps: 10 }), makeSet({ exercise: 'Remo T', weight: 500, reps: 10 })];
     expect(volumeChange(today, last)).toBeCloseTo(1, 5);
   });
+  it('compares set for set with the drops of each on both sides', () => {
+    const before = [
+      makeSet({ setNumber: 1, weight: 100, reps: 5 }),
+      makeSet({ setNumber: 1, drop: 1, weight: 80, reps: 5 }),
+      makeSet({ setNumber: 2, weight: 100, reps: 5 }),
+    ];
+    // One set today, without a drop: 500 against the first set back then with its drop (900).
+    expect(volumeChange([makeSet({ setNumber: 1, weight: 100, reps: 5 })], before)).toBeCloseTo(500 / 900 - 1, 5);
+    // One set with a drop today counts as that one set, not as two.
+    const today = [makeSet({ setNumber: 1, weight: 100, reps: 5 }), makeSet({ setNumber: 1, drop: 1, weight: 80, reps: 5 })];
+    expect(volumeChange(today, before)).toBeCloseTo(0, 5);
+  });
   it('normalizes units and has no answer when nothing matches', () => {
     expect(volumeChange([makeSet({ weight: 220.462, unit: 'lb', reps: 10 })], [makeSet({ weight: 100, reps: 10 })])).toBeCloseTo(0, 3);
     expect(volumeChange([makeSet({ exercise: 'Remo T' })], [makeSet()])).toBeUndefined();
@@ -153,11 +179,35 @@ describe('buildDashboard', () => {
     expect(board.cards[0]).toMatchObject({ trend: 'up', prCount: 1 });
     expect(board.cards[2]).toMatchObject({ trend: undefined, prCount: 0, spark: { values: [] } });
   });
-  it('caps the ring at 100% and marks finished exercises', () => {
+  it('raises the plan to an extra set, caps the ring at 100% and marks finished exercises', () => {
     const extra = [1, 2, 3].map((n) => makeSet({ date, exercise: 'Remo T', setNumber: n, createdAt: 5000 + n }));
     const b = buildDashboard({ sets: [...sets, ...extra], exercises: ['Remo T'], date, routineId: 'push', prIds: new Set() });
-    expect(b.cards[0]).toMatchObject({ planned: 2, done: 3, complete: true });
-    expect(b.summary).toMatchObject({ setsDone: 5, setsPlanned: 2, progress: 1 });
+    expect(b.cards[0]).toMatchObject({ planned: 3, done: 3, complete: true }); // 2 last time, 3 done: 3/3, not 3/2
+    expect(b.summary).toMatchObject({ setsDone: 5, setsPlanned: 3, progress: 1 });
+  });
+  it("follows the number of sets chosen today: fewer completes the exercise, and the total moves with it", () => {
+    const chosen = { 'press plano': 2, 'remo t': 4, abs: 1 };
+    const b = buildDashboard({ sets, exercises: ['Press plano', 'Remo T', 'Abs'], date, routineId: 'push', prIds: new Set(), chosen });
+    expect(b.cards.map((c) => [c.planned, c.done, c.complete])).toEqual([
+      [2, 2, true], // 4 last time, 2 today: done
+      [4, 0, false],
+      [1, 0, false],
+    ]);
+    expect(b.summary).toMatchObject({ setsDone: 2, setsPlanned: 7 });
+    expect(b.summary.progress).toBeCloseTo(2 / 7, 5);
+    // A choice below what is already done cannot hide a set.
+    const low = buildDashboard({ sets, exercises: ['Press plano'], date, routineId: 'push', prIds: new Set(), chosen: { 'press plano': 1 } });
+    expect(low.cards[0]).toMatchObject({ planned: 2, done: 2, complete: true });
+  });
+  it('counts a set with drops as one set and adds the drops to the volume only', () => {
+    const drops = [
+      makeSet({ id: 'dA', date, setNumber: 2, drop: 1, weight: 80, reps: 5, createdAt: 1000 + 6 * MIN }),
+      makeSet({ id: 'dB', date, setNumber: 2, drop: 2, weight: 60, reps: 5, createdAt: 1000 + 7 * MIN }),
+    ];
+    const b = buildDashboard({ sets: [...sets, ...drops], exercises: ['Press plano', 'Remo T', 'Abs'], date, routineId: 'push', prIds: new Set(['pr', 'dA']) });
+    expect(b.cards[0]).toMatchObject({ planned: 4, done: 2, complete: false });
+    expect(b.summary).toMatchObject({ setsDone: 2, setsPlanned: 9, volumeKg: 1050 + 400 + 300, lastSetAt: 1000 + 7 * MIN });
+    expect(b.cards[0].spark.values).toEqual(board.cards[0].spark.values); // the drops do not move the trend
   });
   it('is empty before the first set', () => {
     const b = buildDashboard({ sets: [], exercises: ['Abs'], date, routineId: 'push', prIds: new Set() });
@@ -227,6 +277,13 @@ describe('sessionStats', () => {
     expect(stats).toMatchObject({ sets: 2, prCount: 1, durationMs: 40 * MIN });
     expect(stats.volumeKg).toBeCloseTo(500 + 453.59, 1);
   });
+  it('counts a drop set once and adds its drops to the volume', () => {
+    const day = groupSessions([
+      makeSet({ id: 'a', setNumber: 1, weight: 100, reps: 5, createdAt: 0 }),
+      makeSet({ id: 'a1', setNumber: 1, drop: 1, weight: 80, reps: 5, createdAt: MIN }),
+    ])[0];
+    expect(sessionStats(day, new Set())).toMatchObject({ sets: 1, volumeKg: 900 });
+  });
   it('leaves the duration out when the timestamps cannot be a session', () => {
     expect(sessionStats(groupSessions([makeSet({ createdAt: 5 })])[0], new Set()).durationMs).toBeUndefined();
     const imported = [makeSet({ createdAt: 0 }), makeSet({ createdAt: 9 * 60 * MIN })];
@@ -259,5 +316,16 @@ describe('bestWithDelta', () => {
   it('has no delta without data from back then, and no answer without values', () => {
     expect(bestWithDelta(points, '2026-01-10')).toEqual({ current: 110 });
     expect(bestWithDelta([{ date: '2026-01-01', value: null }], '2026-02-25')).toBeUndefined();
+  });
+});
+
+describe('compareSets with drops', () => {
+  it('pairs main segments only', () => {
+    const today = [makeSet({ id: 't1', setNumber: 1, weight: 100, reps: 5 }), makeSet({ id: 't1d', setNumber: 1, drop: 1, weight: 80, reps: 5 })];
+    const before = [makeSet({ id: 'p1', setNumber: 1, weight: 95, reps: 5 }), makeSet({ id: 'p2', setNumber: 2, weight: 95, reps: 5 })];
+    expect(compareSets(today, before).map((r) => [r.label, r.today?.id, r.previous?.id, r.trend])).toEqual([
+      ['1', 't1', 'p1', 'up'],
+      ['2', undefined, 'p2', undefined],
+    ]);
   });
 });

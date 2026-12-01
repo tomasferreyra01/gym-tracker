@@ -39,6 +39,18 @@ describe('parseRemoteSet', () => {
     const set = makeSet({ id: 'a', date: '2026-01-24', dayKey: 'sat', routineId: 'legs-2' });
     expect(parseRemoteSet(set)).toEqual(set);
   });
+  it('reads the drop position, and a row without one as a main segment', () => {
+    const drop = makeSet({ id: 'd', setNumber: 2, drop: 1 });
+    expect(parseRemoteSet(drop)).toEqual(drop);
+    const main = makeSet({ id: 'm' });
+    // Rows written before protocol 4 have no column; an empty cell arrives as '' or not at all.
+    expect(parseRemoteSet(main)).toEqual(main);
+    expect(parseRemoteSet({ ...main, drop: '' })).toEqual(main);
+    expect(parseRemoteSet({ ...main, drop: null })).toEqual(main);
+    expect(parseRemoteSet({ ...main, drop: 0 })).toEqual(main);
+    expect(parseRemoteSet({ ...main, drop: 20 })).toMatchObject({ drop: 20 });
+    for (const bad of [1.5, -1, 21, '2', 'x', true]) expect(parseRemoteSet({ ...main, drop: bad })).toBeNull();
+  });
   it('gives a row written before protocol 3 the routine its day meant, and its real weekday', () => {
     const { routineId: _routineId, ...old } = makeSet({ id: 'a', date: '2026-01-16', dayKey: 'fri', updatedAt: 50 });
     // Friday was Hamstring, whatever the weekly order says today.
@@ -53,7 +65,7 @@ describe('parseRemoteSet', () => {
   });
 });
 
-const reply = (payload: Record<string, unknown>) => JSON.stringify({ v: 3, ...payload });
+const reply = (payload: Record<string, unknown>) => JSON.stringify({ v: 4, ...payload });
 const sent = (call: { init?: RequestInit }) => JSON.parse(call.init!.body as string) as Record<string, unknown>;
 
 describe('apps script gateway', () => {
@@ -69,6 +81,14 @@ describe('apps script gateway', () => {
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     });
     expect(sent(calls[0])).toEqual({ token: 's3cret', action: 'push', ops: [{ op: 'upsert', set }] });
+  });
+
+  it('sends the drop position of a drop segment and nothing for a main one', async () => {
+    const { calls, fetchFn } = fakeFetch({ body: reply({ ok: true, rejected: [], current: [] }) });
+    await createAppsScriptGateway(fetchFn).push(CONFIG, [{ op: 'upsert', set: makeSet({ id: 'm' }) }, { op: 'upsert', set: makeSet({ id: 'd', drop: 2 }) }]);
+    const ops = sent(calls[0]).ops as { set: Record<string, unknown> }[];
+    expect('drop' in ops[0].set).toBe(false);
+    expect(ops[1].set.drop).toBe(2);
   });
 
   it('returns the newer remote versions and the refused changes the server answered with', async () => {

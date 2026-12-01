@@ -21,6 +21,12 @@ export interface SetEntry {
   routineId: RoutineId;
   exercise: string;
   setNumber: number;
+  /**
+   * Position inside a drop set: absent or 0 for the main segment, 1..n for the segments done
+   * right after it with less weight. A drop shares its main segment's date, exercise, side and
+   * `setNumber`; together they count as one set.
+   */
+  drop?: number;
   side: Side;
   weight: number;
   unit: Unit;

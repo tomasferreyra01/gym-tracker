@@ -480,3 +480,130 @@ describe('workout service', () => {
     expect(await svc.canonicalName('press   PLANO')).toBe('Press plano');
   });
 });
+
+describe('drop sets', () => {
+  const base = { date: '2026-01-05', routineId: 'push', exercise: 'Press plano', unit: 'kg' as const };
+  const queued = async () => (await ports.outbox.listPending()).map((e) => e.id);
+
+  it('gives a drop the number and side of its set and the next drop position, never a set number of its own', async () => {
+    const s1 = await svc.logSet({ ...base, side: 'both', weight: 72.5, reps: 9 });
+    const d1 = await svc.logDrop(s1.id, { weight: 57.5, unit: 'kg', reps: 6 });
+    // A drop added from the previous drop joins the same set.
+    const d2 = await svc.logDrop(d1!.id, { weight: 45, unit: 'kg', reps: 6, rir: 0, note: 'burn' });
+    expect(d1).toMatchObject({ setNumber: 1, drop: 1, side: 'both', date: base.date, dayKey: 'mon', routineId: 'push', exercise: 'Press plano' });
+    expect(d2).toMatchObject({ setNumber: 1, drop: 2, rir: 0, note: 'burn' });
+    expect('drop' in s1).toBe(false);
+    // The next set is number 2: three rows, one set.
+    expect((await svc.logSet({ ...base, side: 'both', weight: 72.5, reps: 8 })).setNumber).toBe(2);
+    expect((await svc.getDaySets(base.date)).map((s) => [s.setNumber, s.drop ?? 0])).toEqual([[1, 0], [1, 1], [1, 2], [2, 0]]);
+    expect(await queued()).toEqual([s1.id, d1!.id, d2!.id, 'id-4']);
+  });
+  it('gives concurrent drops (double tap) distinct positions', async () => {
+    const s = await svc.logSet({ ...base, side: 'both', weight: 80, reps: 8 });
+    const both = await Promise.all([svc.logDrop(s.id, { weight: 60, unit: 'kg', reps: 8 }), svc.logDrop(s.id, { weight: 60, unit: 'kg', reps: 8 })]);
+    expect(both.map((d) => d!.drop).sort()).toEqual([1, 2]);
+  });
+  it('keeps the drops of a unilateral set on its side', async () => {
+    const uni = { ...base, exercise: 'Jalón unilateral' };
+    await svc.logSet({ ...uni, side: 'left', weight: 30, reps: 10 });
+    const r1 = await svc.logSet({ ...uni, side: 'right', weight: 30, reps: 10 });
+    expect(await svc.logDrop(r1.id, { weight: 25, unit: 'kg', reps: 8 })).toMatchObject({ side: 'right', setNumber: 1, drop: 1 });
+    // The left set has no drop of its own to take: its first one is drop 1 too.
+    const left = (await svc.getDaySets(base.date)).find((s) => s.side === 'left')!;
+    expect(await svc.logDrop(left.id, { weight: 25, unit: 'kg', reps: 8 })).toMatchObject({ side: 'left', setNumber: 1, drop: 1 });
+  });
+  it('refuses a drop for a set that is gone, and beyond the most a set can have', async () => {
+    const s = await svc.logSet({ ...base, side: 'both', weight: 80, reps: 8 });
+    for (let n = 1; n <= 20; n += 1) expect((await svc.logDrop(s.id, { weight: 10, unit: 'kg', reps: 5 }))!.drop).toBe(n);
+    expect(await svc.logDrop(s.id, { weight: 10, unit: 'kg', reps: 5 })).toBeUndefined();
+    await svc.deleteSet(s.id);
+    expect(await svc.logDrop(s.id, { weight: 10, unit: 'kg', reps: 5 })).toBeUndefined();
+    expect(await svc.logDrop('missing', { weight: 10, unit: 'kg', reps: 5 })).toBeUndefined();
+  });
+  it('deletes the drops with their main segment, each as its own tombstone, and nothing else', async () => {
+    const s1 = await svc.logSet({ ...base, side: 'both', weight: 80, reps: 8 });
+    const d1 = await svc.logDrop(s1.id, { weight: 65, unit: 'kg', reps: 8 });
+    const d2 = await svc.logDrop(s1.id, { weight: 50, unit: 'kg', reps: 8 });
+    const s2 = await svc.logSet({ ...base, side: 'both', weight: 80, reps: 7 });
+    const d3 = await svc.logDrop(s2.id, { weight: 65, unit: 'kg', reps: 7 });
+    await ports.outbox.acknowledge(await ports.outbox.listPending());
+
+    await svc.deleteSet(s1.id);
+    expect((await svc.getDaySets(base.date)).map((s) => s.id)).toEqual([s2.id, d3!.id]);
+    for (const id of [s1.id, d1!.id, d2!.id]) {
+      const gone = await ports.sets.get(id);
+      expect(gone).toMatchObject({ deleted: true });
+      expect(gone!.updatedAt).toBeGreaterThan(d2!.updatedAt);
+    }
+    expect((await queued()).sort()).toEqual([s1.id, d1!.id, d2!.id].sort());
+  });
+  it('deletes one drop without touching its set or the other drops', async () => {
+    const s = await svc.logSet({ ...base, side: 'both', weight: 80, reps: 8 });
+    const d1 = await svc.logDrop(s.id, { weight: 65, unit: 'kg', reps: 8 });
+    const d2 = await svc.logDrop(s.id, { weight: 50, unit: 'kg', reps: 8 });
+    await svc.deleteSet(d1!.id);
+    expect((await svc.getDaySets(base.date)).map((x) => x.id)).toEqual([s.id, d2!.id]);
+    // The position of the deleted drop is not handed out again while a later one exists.
+    expect((await svc.logDrop(s.id, { weight: 40, unit: 'kg', reps: 8 }))!.drop).toBe(3);
+  });
+  it('moves the drops with a set that changes side, and never lets a drop leave its set', async () => {
+    const uni = { ...base, exercise: 'Jalón unilateral' };
+    const l1 = await svc.logSet({ ...uni, side: 'left', weight: 30, reps: 10 });
+    const drop = await svc.logDrop(l1.id, { weight: 25, unit: 'kg', reps: 8 });
+    await svc.logSet({ ...uni, side: 'right', weight: 30, reps: 10 });
+    await ports.outbox.acknowledge(await ports.outbox.listPending());
+
+    // Editing a drop: its numbers change, its place does not.
+    expect(await svc.updateSet(drop!.id, { side: 'right', reps: 9 })).toMatchObject({ side: 'left', setNumber: 1, drop: 1, reps: 9 });
+    // Moving the set to the right: it becomes right 2 and its drop goes along.
+    expect(await svc.updateSet(l1.id, { side: 'right' })).toMatchObject({ side: 'right', setNumber: 2 });
+    expect(await ports.sets.get(drop!.id)).toMatchObject({ side: 'right', setNumber: 2, drop: 1 });
+    expect((await queued()).sort()).toEqual([l1.id, drop!.id].sort());
+  });
+  it('prefills a drop about 20% lighter with the same reps, and the next set from the last main segment', async () => {
+    const s = await svc.logSet({ ...base, side: 'both', weight: 72.5, reps: 9 });
+    expect(svc.suggestDrop(s)).toEqual({ weight: 57.5, reps: 9 });
+    const d1 = await svc.logDrop(s.id, { weight: 57.5, unit: 'kg', reps: 6 });
+    expect(svc.suggestDrop(d1!)).toEqual({ weight: 45, reps: 6 });
+    // "Add set 2" starts from 72.5 x 9, not from the weight the drop ended on.
+    expect(await svc.suggestNext(base.date, base.exercise, 'both', 'kg')).toEqual({ weight: 72.5, reps: 9 });
+    // Next week too: the first set of the previous session, whatever was logged after it.
+    expect(await svc.suggestNext('2026-01-12', base.exercise, 'both', 'kg')).toEqual({ weight: 72.5, reps: 9 });
+  });
+});
+
+describe("today's set count", () => {
+  const base = { date: '2026-01-12', routineId: 'push', exercise: 'Press plano', unit: 'kg' as const, side: 'both' as const };
+  const card = async (date = base.date, routineId = 'push') => {
+    const board = await svc.getDashboard(date, routineId, ['Press plano', 'Abs']);
+    return { ...board.cards[0], total: board.summary.setsPlanned };
+  };
+
+  it('starts from the previous session, follows the choice made today, and forgets it the next time', async () => {
+    for (const reps of [8, 8, 7, 6]) await svc.logSet({ ...base, date: '2026-01-05', weight: 80, reps });
+    expect(await card()).toMatchObject({ planned: 4, done: 0, complete: false, total: 7 });
+
+    await svc.setPlannedSets(base.date, 'push', 'press  PLANO', 2);
+    expect(await card()).toMatchObject({ planned: 2, done: 0, total: 5 });
+    await svc.logSet({ ...base, weight: 80, reps: 8 });
+    await svc.logSet({ ...base, weight: 80, reps: 8 });
+    expect(await card()).toMatchObject({ planned: 2, done: 2, complete: true });
+    // A third set after all: the plan follows it instead of reading 3/2.
+    await svc.logSet({ ...base, weight: 80, reps: 6 });
+    expect(await card()).toMatchObject({ planned: 3, done: 3, complete: true });
+
+    // It is kept with the session (same store as swaps), not with the routine...
+    expect((await ports.plans.get(base.date, 'push'))!.planned).toEqual({ 'press plano': 2 });
+    expect((await ports.templates.list()).find((r) => r.id === 'push')).toEqual({ id: 'push', title: 'PUSH', exercises: expect.any(Array) });
+    // ...so another routine on the same day and the next session start from what was done.
+    expect(await card(base.date, 'upper')).toMatchObject({ planned: 4 + 0, done: 3 });
+    expect(await card('2026-01-19')).toMatchObject({ planned: 3, done: 0 });
+  });
+  it('keeps swaps and extras of the session when the count changes, and stays within 1 to 10', async () => {
+    await svc.addExtraExercise(base.date, 'push', 'Dips');
+    await svc.setPlannedSets(base.date, 'push', 'Press plano', 0);
+    await svc.setPlannedSets(base.date, 'push', 'Abs', 12);
+    expect(await ports.plans.get(base.date, 'push')).toMatchObject({ added: ['Dips'], planned: { 'press plano': 1, abs: 10 } });
+    expect(await card()).toMatchObject({ planned: 1, total: 11 });
+  });
+});
