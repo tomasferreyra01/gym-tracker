@@ -1,4 +1,4 @@
-import type { ExercisePrefs, Routine, RoutineId, SetEntry, WeekSchedule } from '../domain/types';
+import type { ExercisePrefs, Routine, RoutineId, SetEntry, WeeklyOrder } from '../domain/types';
 import type { SessionPlan } from '../domain/templates';
 
 export interface OutboxEntry {
@@ -33,6 +33,8 @@ export interface SetRepository {
   get(id: string): Promise<SetEntry | undefined>;
   /** Live (non-deleted) sets for a date, ordered by setNumber/createdAt. */
   listByDate(date: string): Promise<SetEntry[]>;
+  /** Live sets dated `from`..`to`, both included. */
+  listBetween(from: string, to: string): Promise<SetEntry[]>;
   /** All records including soft-deleted ones (sync needs tombstones). */
   listAll(includeDeleted?: boolean): Promise<SetEntry[]>;
   /**
@@ -60,10 +62,11 @@ export interface TemplateRepository {
   remove(id: RoutineId): Promise<void>;
 }
 
-/** Which routine is planned for each weekday. Lives on the device only. */
-export interface ScheduleRepository {
-  load(): Promise<WeekSchedule>;
-  save(schedule: WeekSchedule): Promise<void>;
+/** The order routines are done in each week. Lives on the device only. */
+export interface WeeklyOrderRepository {
+  /** The stored order; the default one until the user changes it. */
+  load(): Promise<WeeklyOrder>;
+  save(order: WeeklyOrder): Promise<void>;
 }
 
 export interface PrefsRepository {
@@ -164,7 +167,7 @@ export interface Ports {
   sets: SetRepository;
   outbox: OutboxRepository;
   templates: TemplateRepository;
-  schedule: ScheduleRepository;
+  weeklyOrder: WeeklyOrderRepository;
   prefs: PrefsRepository;
   plans: SessionPlanRepository;
   syncState: SyncStateRepository;

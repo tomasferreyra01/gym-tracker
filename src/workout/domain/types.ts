@@ -1,4 +1,4 @@
-/** A weekday. It says when something happened or is scheduled, never which routine it is. */
+/** A weekday. It says when something happened, never which routine it is. */
 export type DayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 export const DAY_KEYS: readonly DayKey[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
@@ -32,15 +32,18 @@ export interface SetEntry {
   deleted?: boolean;
 }
 
-/** A named list of exercises (Push, Pull…). Which weekday it is done on is the schedule's business. */
+/** A named list of exercises (Push, Pull…). When it is done is the weekly order's business. */
 export interface Routine {
   id: RoutineId;
   title: string;
   exercises: string[];
 }
 
-/** The routine planned for each weekday; null is a rest day. Kept on the device, not synced. */
-export type WeekSchedule = Record<DayKey, RoutineId | null>;
+/**
+ * The routines of a training week in the order they are done, each at most once. Every Monday
+ * starts again from the first. Kept on the device, not synced.
+ */
+export type WeeklyOrder = RoutineId[];
 
 export interface ExercisePrefs {
   /** normalized exercise key */

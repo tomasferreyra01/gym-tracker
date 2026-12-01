@@ -1,8 +1,8 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { dayKeyOf } from '../domain/dates';
 import { DEFAULT_ROUTINES } from '../domain/defaults';
-import { DEFAULT_SCHEDULE, legacyRoutineId } from '../domain/schedule';
-import type { DayKey, ExercisePrefs, Routine, RoutineId, SetEntry, WeekSchedule } from '../domain/types';
+import { legacyRoutineId } from '../domain/routines';
+import type { DayKey, ExercisePrefs, Routine, RoutineId, SetEntry, WeeklyOrder } from '../domain/types';
 import type { SessionPlan } from '../domain/templates';
 import type { OutboxEntry, SyncState } from '../application/ports';
 
@@ -18,15 +18,19 @@ export interface GymDB extends DBSchema {
    * Single-record store keyed by a fixed name:
    * - 'sync' (v2): sync config/cursor
    * - 'outboxSeq' (v3): last sequence number handed to an outbox entry
-   * - 'schedule' (v5): the routine planned for each weekday
+   * - 'weeklyOrder' (v5): the order routines are done in each week
+   * - 'schedule' (v5, retired): the routine planned for each weekday. Turned into 'weeklyOrder'
+   *   and deleted the first time the order is read; no version bump, `meta` is key/value.
    */
-  meta: { key: string; value: SyncState | number | WeekSchedule };
+  meta: { key: string; value: SyncState | number | WeeklyOrder };
 }
 
 export type Db = IDBPDatabase<GymDB>;
 
 export const META_SYNC = 'sync';
 export const META_OUTBOX_SEQ = 'outboxSeq';
+export const META_WEEKLY_ORDER = 'weeklyOrder';
+/** Retired: only read to migrate it. */
 export const META_SCHEDULE = 'schedule';
 
 export const planId = (date: string, routineId: RoutineId) => `${date}|${routineId}`;
@@ -128,9 +132,7 @@ export function openGymDb(name = 'gym-tracker', onEvent: (event: DbEvent) => voi
           const routineId = legacyRoutineId(dayKey);
           if (routineId) await plans.put({ ...plan, routineId, id: planId(plan.date, routineId) });
         }
-
-        // The split the user moved to when routines were decoupled from weekdays.
-        await meta.put({ ...DEFAULT_SCHEDULE }, META_SCHEDULE);
+        // The weekly order is not written here: without a stored one the default order applies.
       }
     },
     blocked: () => onEvent('blocked'),

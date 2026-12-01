@@ -1,7 +1,7 @@
 import { SyncError, type PullResult, type PushResult, type RejectedChange, type SyncConfig, type SyncGateway, type SyncOp } from '../application/ports';
 import { syncUrlProblem } from '../application/syncUrl';
 import { dayKeyOf } from '../domain/dates';
-import { legacyRoutineId } from '../domain/schedule';
+import { legacyRoutineId } from '../domain/routines';
 import { DAY_KEYS, ROUTINE_ID_PATTERN, type DayKey, type RoutineId, type SetEntry, type Side, type Unit } from '../domain/types';
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;

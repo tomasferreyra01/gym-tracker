@@ -4,7 +4,7 @@ import { openDB, unwrap } from 'idb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createWorkoutService, type WorkoutService } from '../application/workoutService';
 import type { Ports } from '../application/ports';
-import { DEFAULT_SCHEDULE } from '../domain/schedule';
+import { DEFAULT_WEEKLY_ORDER } from '../domain/weeklyOrder';
 import { makeSet } from '../domain/testUtils';
 import { createDbSource, openGymDb } from './db';
 import { createIdbPorts } from './idbRepositories';
@@ -148,7 +148,7 @@ describe('schema upgrade and sync state', () => {
     expect(await upgraded.plans.get('2026-01-07', 'squat')).toEqual({ date: '2026-01-07', routineId: 'squat', added: ['Zancadas'], removed: [] });
     expect(await upgraded.sets.get('a')).toMatchObject({ dayKey: 'mon', routineId: 'pull' });
   });
-  it('upgrades a v4 database to v5: routines get ids, sets their routine, and the new schedule applies', async () => {
+  it('upgrades a v4 database to v5: routines get ids, sets their routine, and the default weekly order applies', async () => {
     const v4 = await openDB('upgrade-v4-test', 4, {
       upgrade(db) {
         db.createObjectStore('sets', { keyPath: 'id' }).createIndex('by-date', 'date');
@@ -216,7 +216,7 @@ describe('schema upgrade and sync state', () => {
     expect(await upgraded.plans.get('2026-01-12', 'push')).toEqual({ date: '2026-01-12', routineId: 'push', added: [], removed: ['Abs'] });
 
     // The split the user moved to; sync settings and prefs are untouched.
-    expect(await upgraded.schedule.load()).toEqual({ mon: 'hamstring', tue: 'push', wed: 'pull', thu: 'squat', fri: 'upper', sat: null, sun: null });
+    expect(await upgraded.weeklyOrder.load()).toEqual(['hamstring', 'push', 'pull', 'squat', 'upper']);
     expect(await upgraded.syncState.load()).toEqual({ url: 'https://x/exec', token: 't', cursor: 'c' });
     expect((await upgraded.prefs.get('curl femoral'))!.unit).toBe('lb');
 
@@ -301,7 +301,7 @@ describe('templates', () => {
     expect((await ports.templates.list())[0].exercises).toEqual(['Solo']);
     expect((await ports.templates.reset('push'))!.exercises[0]).toBe('Press plano');
   });
-  it('creates, renames and deletes routines, freeing the days of a deleted one', async () => {
+  it('creates, renames and deletes routines, taking a deleted one out of the weekly order', async () => {
     const legs = (await svc.createRoutine('  Legs  B '))!;
     expect(legs).toEqual({ id: 'legs-b', title: 'Legs B', exercises: [] });
     expect((await svc.createRoutine('Legs B'))!.id).toBe('legs-b-2'); // same title, its own id
@@ -311,28 +311,68 @@ describe('templates', () => {
     expect((await svc.getRoutines()).map((r) => r.title)).toEqual(['PUSH', 'PULL', 'SQUAT', 'TORSO', 'HAMSTRING', 'Legs B', 'Lower']);
     expect(await ports.templates.reset('legs-b')).toBeUndefined(); // nothing to reset to
 
-    await svc.saveSchedule({ ...DEFAULT_SCHEDULE, sat: 'legs-b' });
+    await svc.saveWeeklyOrder(['legs-b', ...DEFAULT_WEEKLY_ORDER]);
     await svc.logSet({ date: '2026-01-24', routineId: 'legs-b', exercise: 'Prensa', side: 'both', weight: 100, unit: 'kg', reps: 8 });
-    expect(await svc.deleteRoutine('legs-b')).toEqual(DEFAULT_SCHEDULE);
-    expect(await svc.getSchedule()).toEqual(DEFAULT_SCHEDULE);
+    expect(await svc.deleteRoutine('legs-b')).toEqual(DEFAULT_WEEKLY_ORDER);
+    expect(await svc.getWeeklyOrder()).toEqual(DEFAULT_WEEKLY_ORDER);
     expect((await svc.getRoutines()).map((r) => r.id)).not.toContain('legs-b');
     expect(await svc.getSession('2026-01-24', 'legs-b')).toEqual([]);
     expect((await svc.getDaySets('2026-01-24'))[0].routineId).toBe('legs-b'); // its sets stay
   });
 });
 
-describe('schedule', () => {
-  it('starts from the default split on a fresh install and remembers changes', async () => {
-    expect(await ports.schedule.load()).toEqual(DEFAULT_SCHEDULE);
-    await ports.schedule.save({ ...DEFAULT_SCHEDULE, mon: null, sat: 'push' });
-    expect(await ports.schedule.load()).toMatchObject({ mon: null, sat: 'push', tue: 'push' });
+describe('weekly order', () => {
+  const log = (date: string, routineId: string) => svc.logSet({ date, routineId, exercise: 'Remo T', side: 'both', weight: 50, unit: 'kg', reps: 8 });
+
+  it('starts from the default order on a fresh install and remembers changes, an emptied order included', async () => {
+    expect(await ports.weeklyOrder.load()).toEqual(DEFAULT_WEEKLY_ORDER);
+    await ports.weeklyOrder.save(['push', 'pull', 'push']);
+    expect(await ports.weeklyOrder.load()).toEqual(['push', 'pull']);
+    await ports.weeklyOrder.save([]);
+    expect(await ports.weeklyOrder.load()).toEqual([]);
   });
-  it('opens the planned routine, a rest day on weekends, and the routine already logged today', async () => {
-    expect(await svc.getDayPlan('2026-01-19')).toMatchObject({ routineId: 'hamstring', next: { dayKey: 'tue', routineId: 'push' } });
-    expect(await svc.getDayPlan('2026-01-24')).toMatchObject({ routineId: null, next: { date: '2026-01-26', routineId: 'hamstring' } });
-    const set = await svc.logSet({ date: '2026-01-24', routineId: 'pull', exercise: 'Remo T', side: 'both', weight: 50, unit: 'kg', reps: 8 });
-    expect(set.dayKey).toBe('sat'); // the weekday is the real one, the routine is what was picked
-    expect((await svc.getDayPlan('2026-01-24')).routineId).toBe('pull');
+  it('turns a stored weekday schedule into the order it stood for, once, and drops it', async () => {
+    const db = await openGymDb(`order-${dbN}`);
+    const meta = () => db.getAllKeys('meta');
+    await db.put('meta', { mon: 'hamstring', tue: 'push', wed: 'pull', thu: 'squat', fri: 'upper', sat: null, sun: null } as never, 'schedule');
+    const migrated = createIdbPorts(db);
+    expect(await migrated.weeklyOrder.load()).toEqual(['hamstring', 'push', 'pull', 'squat', 'upper']);
+    expect(await meta()).toEqual(['weeklyOrder']);
+
+    // A schedule the user had changed: Monday first, rest skipped, a routine done twice kept once.
+    await db.clear('meta');
+    await db.put('meta', { mon: null, tue: 'pull', wed: 'push', thu: 'pull', fri: null, sat: 'legs', sun: null } as never, 'schedule');
+    expect(await migrated.weeklyOrder.load()).toEqual(['pull', 'push', 'legs']);
+    expect(await meta()).toEqual(['weeklyOrder']);
+
+    // An order already stored wins over a schedule left behind, which is then ignored.
+    await db.put('meta', { mon: 'squat' } as never, 'schedule');
+    expect(await migrated.weeklyOrder.load()).toEqual(['pull', 'push', 'legs']);
+    db.close();
+  });
+  it('suggests the first routine not done this week, whatever the weekday, and reads sets by date range', async () => {
+    // Week of Monday 2026-01-19. Last week's sets count for nothing.
+    await log('2026-01-18', 'hamstring');
+    expect(await svc.getDayPlan('2026-01-19')).toMatchObject({ routineId: 'hamstring', suggested: 'hamstring', order: DEFAULT_WEEKLY_ORDER });
+    expect((await svc.getDayPlan('2026-01-20')).routineId).toBe('hamstring'); // Monday missed: it waits
+    await log('2026-01-20', 'hamstring');
+    await log('2026-01-21', 'push');
+    const thursday = await svc.getDayPlan('2026-01-22');
+    expect(thursday).toMatchObject({ routineId: 'pull', suggested: 'pull' });
+    expect([...thursday.done].sort()).toEqual(['hamstring', 'push']);
+    expect((await ports.sets.listBetween('2026-01-19', '2026-01-25')).map((s) => s.date)).toEqual(['2026-01-20', '2026-01-21']);
+
+    // Today's routine stays open while the next one is already the suggestion.
+    const set = await log('2026-01-22', 'squat');
+    expect(set.dayKey).toBe('thu'); // the weekday is the real one, the routine is what was picked
+    expect(await svc.getDayPlan('2026-01-22')).toMatchObject({ routineId: 'squat', suggested: 'pull' });
+    await svc.deleteSet(set.id);
+    expect((await svc.getDayPlan('2026-01-22')).routineId).toBe('pull');
+
+    // Week complete: nothing to suggest; next Monday starts from the top again.
+    for (const id of ['pull', 'squat', 'upper']) await log('2026-01-23', id);
+    expect(await svc.getDayPlan('2026-01-25')).toMatchObject({ routineId: null, suggested: null });
+    expect((await svc.getDayPlan('2026-01-26')).routineId).toBe('hamstring');
   });
 });
 

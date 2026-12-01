@@ -6,14 +6,23 @@ import {
   swapInPlan,
   type SessionPlan,
 } from '../domain/templates';
-import type { ExercisePrefs, Routine, RoutineId, Side, SetEntry, Unit, WeekSchedule } from '../domain/types';
+import type { ExercisePrefs, Routine, RoutineId, Side, SetEntry, Unit, WeeklyOrder } from '../domain/types';
 import { dayKeyOf } from '../domain/dates';
-import { cleanRoutineTitle, defaultRoutine, newRoutineId, nextScheduled, unschedule, type UpcomingRoutine } from '../domain/schedule';
+import { cleanRoutineTitle, newRoutineId } from '../domain/routines';
+import { defaultRoutine, doneThisWeek, removeFromOrder, suggestedRoutine, weekEnd, weekStart } from '../domain/weeklyOrder';
 import { buildDashboard, type Dashboard } from '../domain/dashboard';
 import { bySetOrder } from '../domain/sets';
 import { prSetIds } from '../domain/stats';
 import { convertRounded, normalizeName } from '../domain/units';
 import type { Ports } from './ports';
+
+export interface DayPlan {
+  routines: Routine[];
+  order: WeeklyOrder;
+  done: ReadonlySet<RoutineId>;
+  suggested: RoutineId | null;
+  routineId: RoutineId | null;
+}
 
 export interface WorkoutDeps {
   now: () => number;
@@ -74,7 +83,7 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
   }
 
   return {
-    // ---- routines, schedule & sessions ----
+    // ---- routines, weekly order & sessions ----
     getRoutines: () => ports.templates.list(),
     saveRoutine: (r: Routine) => ports.templates.save(r),
     resetRoutine: (id: RoutineId) => ports.templates.reset(id),
@@ -87,24 +96,29 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
       await ports.templates.save(routine);
       return routine;
     },
-    /** Removes a routine and frees its weekdays. Its logged sets stay in History and Progress. */
-    async deleteRoutine(id: RoutineId): Promise<WeekSchedule> {
-      const schedule = unschedule(await ports.schedule.load(), id);
-      await ports.schedule.save(schedule);
+    /** Removes a routine, also from the weekly order. Its logged sets stay in History and Progress. */
+    async deleteRoutine(id: RoutineId): Promise<WeeklyOrder> {
+      const order = removeFromOrder(await ports.weeklyOrder.load(), id);
+      await ports.weeklyOrder.save(order);
       await ports.templates.remove(id);
-      return schedule;
+      return order;
     },
-    getSchedule: () => ports.schedule.load(),
-    saveSchedule: (schedule: WeekSchedule) => ports.schedule.save(schedule),
+    getWeeklyOrder: () => ports.weeklyOrder.load(),
+    saveWeeklyOrder: (order: WeeklyOrder) => ports.weeklyOrder.save(order),
 
     /**
-     * What the Log tab starts from on a date: the routines, the routine to open (null on a rest
-     * day with nothing logged) and the next planned one.
+     * What the Log tab starts from on a date: the routines, the weekly order, the routines done
+     * in the week of `date`, the one suggested next (null once the week is complete or without an
+     * order) and the routine to open (the one being logged today, else the suggested one).
      */
-    async getDayPlan(date: string): Promise<{ routines: Routine[]; schedule: WeekSchedule; routineId: RoutineId | null; next?: UpcomingRoutine }> {
-      const [routines, schedule, daySets] = await Promise.all([ports.templates.list(), ports.schedule.load(), ports.sets.listByDate(date)]);
-      const next = nextScheduled(schedule, routines, date);
-      return { routines, schedule, routineId: defaultRoutine({ schedule, routines, date, daySets }), ...(next ? { next } : {}) };
+    async getDayPlan(date: string): Promise<DayPlan> {
+      const [routines, order, sets] = await Promise.all([
+        ports.templates.list(),
+        ports.weeklyOrder.load(),
+        ports.sets.listBetween(weekStart(date), weekEnd(date)),
+      ]);
+      const done = doneThisWeek(sets, date);
+      return { routines, order, done, suggested: suggestedRoutine(order, routines, done), routineId: defaultRoutine({ order, routines, date, sets }) };
     },
 
     /** The exercises to show for a date under a routine, in order (none for an unknown routine). */

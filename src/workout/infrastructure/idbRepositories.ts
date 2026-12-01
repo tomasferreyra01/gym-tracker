@@ -3,19 +3,19 @@ import type {
   OutboxRepository,
   Ports,
   PrefsRepository,
-  ScheduleRepository,
   SessionPlanRepository,
   SetRepository,
   SyncState,
   SyncStateRepository,
   TemplateRepository,
+  WeeklyOrderRepository,
 } from '../application/ports';
 import { DEFAULT_ROUTINES } from '../domain/defaults';
-import { normalizeSchedule } from '../domain/schedule';
+import { DEFAULT_WEEKLY_ORDER, normalizeOrder, orderFromSchedule } from '../domain/weeklyOrder';
 import type { Routine, SetEntry } from '../domain/types';
 import { normalizeName } from '../domain/units';
 import { bySetOrder } from '../domain/sets';
-import { META_OUTBOX_SEQ, META_SCHEDULE, META_SYNC, planId, type Db, type DbSource } from './db';
+import { META_OUTBOX_SEQ, META_SCHEDULE, META_SYNC, META_WEEKLY_ORDER, planId, type Db, type DbSource } from './db';
 
 /** Transaction for anything that changes sets: the set, its outbox entry and the outbox counter commit together. */
 const writeTx = (db: Db) => db.transaction(['sets', 'outbox', 'meta'], 'readwrite');
@@ -90,6 +90,10 @@ export function createSetRepository(open: DbSource): SetRepository {
       const rows = await (await open()).getAllFromIndex('sets', 'by-date', date);
       return rows.filter((s) => !s.deleted).sort(bySetOrder);
     },
+    async listBetween(from, to) {
+      const rows = await (await open()).getAllFromIndex('sets', 'by-date', IDBKeyRange.bound(from, to));
+      return rows.filter((s) => !s.deleted).sort(bySetOrder);
+    },
     async listAll(includeDeleted = false) {
       const rows = await (await open()).getAll('sets');
       return includeDeleted ? rows : rows.filter((s) => !s.deleted);
@@ -160,11 +164,25 @@ export function createTemplateRepository(open: DbSource): TemplateRepository {
   };
 }
 
-export function createScheduleRepository(open: DbSource): ScheduleRepository {
+export function createWeeklyOrderRepository(open: DbSource): WeeklyOrderRepository {
   return {
-    load: async () => normalizeSchedule(await (await open()).get('meta', META_SCHEDULE)),
-    async save(schedule) {
-      await (await open()).put('meta', normalizeSchedule(schedule), META_SCHEDULE);
+    async load() {
+      const db = await open();
+      const stored = normalizeOrder(await db.get('meta', META_WEEKLY_ORDER));
+      if (stored) return stored;
+      // Before the weekly order there was a routine (or rest) per weekday. The first read turns
+      // that schedule into the order it stood for and drops it, in one transaction.
+      const tx = db.transaction('meta', 'readwrite');
+      const migrated = normalizeOrder(await tx.store.get(META_WEEKLY_ORDER)) ?? orderFromSchedule(await tx.store.get(META_SCHEDULE));
+      if (migrated) {
+        await tx.store.put(migrated, META_WEEKLY_ORDER);
+        await tx.store.delete(META_SCHEDULE);
+      }
+      await tx.done;
+      return migrated ?? [...DEFAULT_WEEKLY_ORDER];
+    },
+    async save(order) {
+      await (await open()).put('meta', normalizeOrder(order) ?? [], META_WEEKLY_ORDER);
     },
   };
 }
@@ -214,7 +232,7 @@ export function createIdbPorts(db: Db | DbSource): Ports {
     sets: createSetRepository(open),
     outbox: createOutboxRepository(open),
     templates: createTemplateRepository(open),
-    schedule: createScheduleRepository(open),
+    weeklyOrder: createWeeklyOrderRepository(open),
     prefs: createPrefsRepository(open),
     plans: createPlanRepository(open),
     syncState: createSyncStateRepository(open),

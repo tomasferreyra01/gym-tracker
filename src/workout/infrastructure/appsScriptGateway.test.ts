@@ -41,7 +41,7 @@ describe('parseRemoteSet', () => {
   });
   it('gives a row written before protocol 3 the routine its day meant, and its real weekday', () => {
     const { routineId: _routineId, ...old } = makeSet({ id: 'a', date: '2026-01-16', dayKey: 'fri', updatedAt: 50 });
-    // Friday was Hamstring, whatever the schedule says today.
+    // Friday was Hamstring, whatever the weekly order says today.
     expect(parseRemoteSet(old)).toEqual({ ...old, routineId: 'hamstring' });
     // The Sheet returns '' for the missing column.
     expect(parseRemoteSet({ ...old, routineId: '' })).toMatchObject({ dayKey: 'fri', routineId: 'hamstring', updatedAt: 50 });
