@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WorkoutService } from '../../workout/application/workoutService';
 import { compareSets, type ExerciseCard } from '../../workout/domain/dashboard';
-import { nextSetLabel } from '../../workout/domain/sets';
+import { groupSets, mainSets, nextSetLabel } from '../../workout/domain/sets';
 import type { ExercisePrefs, RoutineId, SetEntry, Side, Unit } from '../../workout/domain/types';
 import { convertRounded } from '../../workout/domain/units';
-import { fmtDate, fmtNum, fmtSet } from '../format';
+import { fmtDate, fmtNum, fmtSetChain } from '../format';
 import { CheckIcon, ChevronRightIcon, SwapIcon } from '../shared/icons';
 import { restTimer } from '../rest/restTimer';
 import { ProgressRing } from '../shared/ProgressRing';
@@ -13,6 +13,7 @@ import { Sparkline } from '../shared/Sparkline';
 import { TrendGlyph } from '../shared/TrendGlyph';
 import { useAction } from '../shared/useAction';
 import { useLinger } from '../shared/useLinger';
+import { PlannedStepper } from './PlannedStepper';
 import { SetForm, UNITS, type SetDraft } from './SetForm';
 import { SetList } from './SetList';
 
@@ -21,6 +22,7 @@ interface Props {
   date: string;
   routineId: RoutineId;
   exercise: string;
+  /** today's live sets of this exercise, drops included */
   sets: SetEntry[];
   expanded: boolean;
   /** scroll this exercise into view when it opens (it was just added or swapped in) */
@@ -44,7 +46,7 @@ const FALLBACK: SetDraft = { weight: 0, reps: 10, side: 'both', note: '' };
 /** The side with fewer sets goes next, left first. */
 function nextSide(sets: SetEntry[], unilateral: boolean): Side {
   if (!unilateral) return 'both';
-  const count = (side: Side) => sets.filter((s) => s.side === side).length;
+  const count = (side: Side) => mainSets(sets).filter((s) => s.side === side).length;
   return count('left') <= count('right') ? 'left' : 'right';
 }
 
@@ -54,6 +56,8 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
   const [prev, setPrev] = useState<{ date: string; sets: SetEntry[] } | undefined>();
   const [draft, setDraft] = useState<SetDraft>(FALLBACK);
   const [editing, setEditing] = useState(false);
+  /** the − N + for today's sets is shown on the row itself */
+  const [planning, setPlanning] = useState(false);
   const [freshId, setFreshId] = useState<string | undefined>();
   // The body stays mounted while it collapses, so closing animates like opening.
   const rendered = useLinger(expanded, COLLAPSE_MS);
@@ -90,7 +94,8 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
   // changes. Switching unit or unilateral is not a reason to throw away numbers already adjusted:
   // the unit is read when the suggestion is made, and adjusted numbers only follow the side.
   const sideNow = nextSide(sets, unilateral);
-  const setCount = sets.length;
+  // A drop is part of a set already logged: it is no reason to suggest the next set again.
+  const setCount = mainSets(sets).length;
   useEffect(() => {
     if (!expanded || !loaded) return;
     if (adjusted.current) {
@@ -132,44 +137,78 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
     onChanged();
   };
 
-  const summary = sets.map((s) => `${fmtNum(s.weight)}×${s.reps}`).join(' · ');
+  /** How many sets to do today is decided on the spot and kept for this session only. */
+  const plan = (count: number) =>
+    run(async () => {
+      await service.setPlannedSets(date, routineId, exercise, count);
+      onChanged();
+    });
+
+  const groups = groupSets(sets);
+  const brief = (s: SetEntry) => `${fmtNum(s.weight)}×${s.reps}`;
+  const summary = groups.map((g) => [g.main, ...g.drops].map(brief).join('→')).join(' · ');
+  const done = setCount;
   const planned = card?.planned;
   const complete = card?.complete ?? false;
   const comparison = prev ? compareSets(sets, prev.sets) : [];
+  /** A set as the comparison shows it: with its drops, without its side (the row label has it). */
+  const dropsById = new Map([...groups, ...groupSets(prev?.sets ?? [])].map((g) => [g.main.id, g.drops]));
+  const cell = (s: SetEntry) => fmtSetChain({ ...s, side: 'both' }, dropsById.get(s.id) ?? []);
+  const stepper = planned !== undefined && <PlannedStepper value={planned} done={done} busy={busy} onChange={plan} />;
   const sparkLabel = card ? `${SPARK_LABEL[card.spark.metric]}, last ${card.spark.values.length} sessions` : '';
 
   return (
     <section ref={root} className={`exercise${expanded ? ' open' : ''}${complete ? ' done' : ''}`}>
-      <button type="button" className="exercise-head" aria-expanded={expanded} onClick={onToggle}>
+      {/* The whole row opens the exercise; the set count on it is a control of its own, laid over. */}
+      <div className={planning ? 'exercise-head planning' : 'exercise-head'}>
+        <button type="button" className="exercise-toggle" aria-expanded={expanded} aria-label={exercise} onClick={onToggle} />
         <span className="exercise-status">
           {complete ? (
             <span className="done-mark" role="img" aria-label="Done">
               <CheckIcon size={15} />
             </span>
           ) : (
-            <ProgressRing progress={planned ? sets.length / planned : 0} size={26} stroke={3} />
+            <ProgressRing progress={planned ? done / planned : 0} size={26} stroke={3} />
           )}
         </span>
         <span className="exercise-text">
           <span className="exercise-name">{exercise}</span>
           <span className="exercise-summary">
-            <span className="exercise-count" aria-label={`${sets.length} of ${planned ?? '?'} sets logged`}>
-              {sets.length}/{planned ?? '–'}
-            </span>
-            {summary && <span className="exercise-sets">{summary}</span>}
-            {card !== undefined && card.prCount > 0 && (
-              <span className="pr-badge" title="Personal record today">
-                PR
-              </span>
+            {planning && stepper ? (
+              <>
+                <span className="exercise-count-label">{done} of</span>
+                {stepper}
+                <button type="button" className="count-close" aria-label="Close the set count" onClick={() => setPlanning(false)}>
+                  <CheckIcon size={18} />
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="exercise-count"
+                  disabled={planned === undefined}
+                  aria-label={`${done} of ${planned ?? '?'} sets logged. Change how many sets to do today`}
+                  onClick={() => setPlanning(true)}
+                >
+                  {done}/{planned ?? '–'}
+                </button>
+                {summary && <span className="exercise-sets">{summary}</span>}
+                {card !== undefined && card.prCount > 0 && (
+                  <span className="pr-badge" title="Personal record today">
+                    PR
+                  </span>
+                )}
+              </>
             )}
           </span>
         </span>
-        {card && <Sparkline values={card.spark.values} label={sparkLabel} />}
-        {card?.trend && <TrendGlyph trend={card.trend} />}
+        {card && !planning && <Sparkline values={card.spark.values} label={sparkLabel} />}
+        {card?.trend && !planning && <TrendGlyph trend={card.trend} />}
         <span className="chevron">
           <ChevronRightIcon size={18} />
         </span>
-      </button>
+      </div>
 
       <div className="collapse" aria-hidden={!expanded}>
         {rendered && (
@@ -191,6 +230,13 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
               </button>
             </div>
 
+            {stepper && (
+              <div className="plan-row">
+                <span className="plan-label">Sets today</span>
+                {stepper}
+              </div>
+            )}
+
             {prev ? (
               <table className="compare">
                 <thead>
@@ -205,8 +251,8 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
                   {comparison.map((row) => (
                     <tr key={row.label}>
                       <th scope="row">{row.label}</th>
-                      <td>{row.previous ? fmtSet({ ...row.previous, side: 'both' }) : '–'}</td>
-                      <td className={row.today ? 'now' : undefined}>{row.today ? fmtSet({ ...row.today, side: 'both' }) : '–'}</td>
+                      <td>{row.previous ? cell(row.previous) : '–'}</td>
+                      <td className={row.today ? 'now' : undefined}>{row.today ? cell(row.today) : '–'}</td>
                       <td>{row.trend && <TrendGlyph trend={row.trend} size={14} />}</td>
                     </tr>
                   ))}
@@ -216,7 +262,17 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
               <p className="prev">No previous session</p>
             )}
 
-            <SetList sets={sets} unilateral={unilateral} freshId={freshId} prIds={prIds} onChanged={onChanged} onEditing={setEditing} />
+            <SetList
+              sets={sets}
+              unilateral={unilateral}
+              freshId={freshId}
+              prIds={prIds}
+              quickDrop
+              onChanged={onChanged}
+              onEditing={setEditing}
+              // The rest starts after the last drop: a drop set has no rest inside it.
+              onDropLogged={(drop) => restTimer.start(drop.createdAt)}
+            />
 
             {!editing && (
               <SetForm

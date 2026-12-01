@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { setLabels } from '../../workout/domain/sets';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { groupSets, isDrop, MAX_DROPS, setLabels, type SetGroup } from '../../workout/domain/sets';
 import type { SetEntry, Unit } from '../../workout/domain/types';
-import { fmtSet } from '../format';
+import { fmtDrop, fmtSet } from '../format';
 import { useServices } from '../services';
+import { PlusIcon } from '../shared/icons';
 import { animateOnce, SPRING, token } from '../shared/motion';
 import { useAction } from '../shared/useAction';
 import { SetForm, type SetDraft } from './SetForm';
 
 interface Props {
-  /** the live sets of one exercise on one day */
+  /** the live sets of one exercise on one day, drops included */
   sets: SetEntry[];
   /** offer the side control even when editing a set logged without a side */
   unilateral?: boolean;
@@ -20,19 +21,33 @@ interface Props {
   freshId?: string;
   /** sets that were a personal record when logged */
   prIds?: ReadonlySet<string>;
+  /** show "+ Drop" on every row (the session being logged); without it a drop is added from the edit form */
+  quickDrop?: boolean;
+  /** a drop segment was just logged */
+  onDropLogged?: (drop: SetEntry) => void;
 }
 
 interface Editing {
+  /** `edit`: the segment being changed. `drop`: the segment the new drop comes after. */
   id: string;
+  /** main segment of the set the form belongs to */
+  groupId: string;
+  mode: 'edit' | 'drop';
   draft: SetDraft;
   unit: Unit;
 }
 
-/** Logged sets of one exercise; tapping one turns its row into the edit form. Used by Log and History. */
-export function SetList({ sets, unilateral = false, onChanged, onEditing, freshId, prIds }: Props) {
+const draftOf = (s: SetEntry): SetDraft => ({ weight: s.weight, reps: s.reps, side: s.side, rir: s.rir, note: s.note ?? '' });
+
+/**
+ * Logged sets of one exercise; tapping a set (or one of its drops) turns its row into the edit
+ * form. A set and its drops share one row. Used by Log and History.
+ */
+export function SetList({ sets, unilateral = false, onChanged, onEditing, freshId, prIds, quickDrop = false, onDropLogged }: Props) {
   const { workout } = useServices();
   const { busy, run } = useAction();
   const [editing, setEditingState] = useState<Editing | null>(null);
+  const groups = useMemo(() => groupSets(sets), [sets]);
   const labels = useMemo(() => setLabels(sets), [sets]);
   const list = useRef<HTMLOListElement>(null);
   const flashed = useRef<string>();
@@ -65,10 +80,24 @@ export function SetList({ sets, unilateral = false, onChanged, onEditing, freshI
     onEditing?.(next !== null);
   };
 
+  const edit = (g: SetGroup, s: SetEntry) => setEditing({ id: s.id, groupId: g.main.id, mode: 'edit', unit: s.unit, draft: draftOf(s) });
+
+  /** Opens the form for a new drop after the last segment of the set: about 20% lighter, same reps. */
+  const startDrop = (g: SetGroup) => {
+    const last = g.drops[g.drops.length - 1] ?? g.main;
+    setEditing({ id: last.id, groupId: g.main.id, mode: 'drop', unit: last.unit, draft: { ...workout.suggestDrop(last), side: last.side, note: '' } });
+  };
+
   const save = async () => {
     if (!editing) return;
     const { draft, unit } = editing;
-    await workout.updateSet(editing.id, { weight: draft.weight, unit, reps: draft.reps, side: draft.side, rir: draft.rir, note: draft.note.trim() });
+    if (editing.mode === 'drop') {
+      const drop = await workout.logDrop(editing.id, { weight: draft.weight, unit, reps: draft.reps, rir: draft.rir, note: draft.note.trim() || undefined });
+      if (!drop) throw new Error('The drop could not be added: its set is gone or already has the most drops a set can have');
+      onDropLogged?.(drop);
+    } else {
+      await workout.updateSet(editing.id, { weight: draft.weight, unit, reps: draft.reps, side: draft.side, rir: draft.rir, note: draft.note.trim() });
+    }
     setEditing(null);
     onChanged();
   };
@@ -80,47 +109,84 @@ export function SetList({ sets, unilateral = false, onChanged, onEditing, freshI
     onChanged();
   };
 
-  if (sets.length === 0) return null;
+  if (groups.length === 0) return null;
   return (
     <ol ref={list} className="set-list">
-      {sets.map((s) =>
-        editing?.id === s.id ? (
-          <li key={s.id} className="editing">
-            <SetForm
-              draft={editing.draft}
-              unit={editing.unit}
-              unilateral={unilateral || s.side !== 'both'}
-              submitLabel="Save"
-              busy={busy}
-              onChange={(draft) => setEditing({ ...editing, draft })}
-              // Relabels the number as typed: this is for a set logged under the wrong unit.
-              onUnitChange={(unit) => setEditing({ ...editing, unit })}
-              onSubmit={() => run(save)}
-              onDelete={() => run(remove)}
-              onCancel={() => setEditing(null)}
-            />
-          </li>
-        ) : (
-          <li key={s.id} data-set={s.id} className={prIds?.has(s.id) ? 'pr' : undefined}>
-            <button
-              type="button"
-              className="set-row"
-              onClick={() => setEditing({ id: s.id, unit: s.unit, draft: { weight: s.weight, reps: s.reps, side: s.side, rir: s.rir, note: s.note ?? '' } })}
-            >
-              <span className="set-no">{labels.get(s.id)}</span>
-              <span className="set-main">{fmtSet({ ...s, side: 'both' })}</span>
-              <span className="set-meta">
-                {s.rir !== undefined ? `RIR ${s.rir}` : ''} {s.note ?? ''}
+      {groups.map((g) => {
+        const { main, drops } = g;
+        const label = labels.get(main.id);
+        const mine = editing?.groupId === main.id ? editing : null;
+        const canDrop = drops.length < MAX_DROPS && !isDrop(main);
+        if (mine?.mode === 'edit') {
+          const target = [main, ...drops].find((s) => s.id === mine.id) ?? main;
+          const dropNo = drops.indexOf(target) + 1;
+          return (
+            <li key={main.id} className="editing">
+              {drops.length > 0 && <p className="form-caption">{dropNo > 0 ? `Set ${label} · drop ${dropNo}` : `Set ${label} · first part`}</p>}
+              <SetForm
+                draft={mine.draft}
+                unit={mine.unit}
+                // A drop stays on the side of its set.
+                unilateral={dropNo === 0 && (unilateral || main.side !== 'both')}
+                submitLabel="Save"
+                busy={busy}
+                onChange={(draft) => setEditing({ ...mine, draft })}
+                // Relabels the number as typed: this is for a set logged under the wrong unit.
+                onUnitChange={(unit) => setEditing({ ...mine, unit })}
+                onSubmit={() => run(save)}
+                onDelete={() => run(remove)}
+                onCancel={() => setEditing(null)}
+                onDrop={canDrop ? () => startDrop(g) : undefined}
+              />
+            </li>
+          );
+        }
+        return (
+          <li key={main.id} data-set={main.id} className={`${prIds?.has(main.id) ? 'pr' : ''}${mine ? ' adding' : ''}` || undefined}>
+            <div className="set-row">
+              <span className="set-no">{label}</span>
+              <span className="set-chain">
+                <button type="button" className="set-seg set-main" aria-label={`Edit set ${label}: ${fmtSet({ ...main, side: 'both' })}`} onClick={() => edit(g, main)}>
+                  {fmtSet({ ...main, side: 'both' })}
+                </button>
+                {drops.map((d, i) => (
+                  <Fragment key={d.id}>
+                    <span className="set-arrow" aria-hidden="true">
+                      →
+                    </span>
+                    <button type="button" className="set-seg set-drop" aria-label={`Edit drop ${i + 1} of set ${label}: ${fmtSet({ ...d, side: 'both' })}`} onClick={() => edit(g, d)}>
+                      {fmtDrop(d, drops[i - 1] ?? main)}
+                    </button>
+                  </Fragment>
+                ))}
+                {drops.length > 0 && <span className="drop-tag">Drop</span>}
               </span>
-              {prIds?.has(s.id) && (
+              <span className="set-meta">
+                {main.rir !== undefined ? `RIR ${main.rir}` : ''} {main.note ?? ''}
+              </span>
+              {prIds?.has(main.id) && (
                 <span className="pr-badge" title="Personal record">
                   PR
                 </span>
               )}
-            </button>
+              {quickDrop && canDrop && !mine && (
+                <button type="button" className="drop-add" aria-label={`Add a drop to set ${label}`} onClick={() => startDrop(g)}>
+                  <PlusIcon size={14} />
+                  Drop
+                </button>
+              )}
+            </div>
+            {mine?.mode === 'drop' && (
+              <div className="drop-form">
+                <p className="form-caption">
+                  Drop {drops.length + 1} of set {label}
+                </p>
+                <SetForm draft={mine.draft} unit={mine.unit} unilateral={false} submitLabel="Add drop" busy={busy} onChange={(draft) => setEditing({ ...mine, draft })} onSubmit={() => run(save)} onCancel={() => setEditing(null)} />
+              </div>
+            )}
           </li>
-        ),
-      )}
+        );
+      })}
     </ol>
   );
 }

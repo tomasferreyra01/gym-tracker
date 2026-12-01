@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { bestWithDelta } from '../../workout/domain/dashboard';
+import { groupSets } from '../../workout/domain/sets';
 import { exerciseRecords, exerciseSeries, exercisesByUsage, weeklyVolume } from '../../workout/domain/stats';
 import type { SetEntry, Unit } from '../../workout/domain/types';
 import { buildCatalog, rankCatalog } from '../../workout/domain/catalog';
-import { kgToLb } from '../../workout/domain/units';
+import { kgToLb, normalizeName, toKg } from '../../workout/domain/units';
 import { fmtDate, fmtNum } from '../format';
 import { useServices } from '../services';
 import { useToday } from '../useToday';
@@ -76,6 +77,14 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
     today,
   );
   const amount = (v: number) => (metric === 'reps' ? fmtNum(v) : shown(v));
+  /** The drops that followed a record set, if it was a drop set: " → 57.5 × 6 → 45 × 6". */
+  const dropsAfter = (id: string) => {
+    const main = sets.find((s) => s.id === id);
+    if (!main) return '';
+    const day = sets.filter((s) => s.date === main.date && normalizeName(s.exercise) === normalizeName(main.exercise));
+    const drops = groupSets(day).find((g) => g.main.id === id)?.drops ?? [];
+    return drops.map((d) => ` → ${shown(toKg(d.weight, d.unit))} × ${d.reps}`).join('');
+  };
   const change = best?.change;
   return (
     <div className="screen">
@@ -122,7 +131,8 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
                   <small>{u}</small>
                 </span>
                 <span className="stat-meta">
-                  {shown(records.bestE1rm.weightKg)} × {records.bestE1rm.reps} · {fmtDate(records.bestE1rm.date)}
+                  {shown(records.bestE1rm.weightKg)} × {records.bestE1rm.reps}
+                  {dropsAfter(records.bestE1rm.id)} · {fmtDate(records.bestE1rm.date)}
                 </span>
               </div>
             )}
@@ -134,7 +144,8 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
                   <small>{u}</small>
                 </span>
                 <span className="stat-meta">
-                  × {records.heaviest.reps} · {fmtDate(records.heaviest.date)}
+                  × {records.heaviest.reps}
+                  {dropsAfter(records.heaviest.id)} · {fmtDate(records.heaviest.date)}
                 </span>
               </div>
             )}

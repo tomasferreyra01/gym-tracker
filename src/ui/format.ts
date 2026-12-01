@@ -13,6 +13,18 @@ export function fmtSet(s: Pick<SetEntry, 'weight' | 'unit' | 'reps' | 'side'>): 
   return `${SIDE_LABEL[s.side]}${fmtNum(s.weight)}${s.unit} × ${s.reps}`;
 }
 
+type Segment = Pick<SetEntry, 'weight' | 'unit' | 'reps'>;
+
+/** A drop after `previous`: "57.5 × 6". The unit is named only when it differs from the segment before. */
+export function fmtDrop(drop: Segment, previous: Segment): string {
+  return `${fmtNum(drop.weight)}${drop.unit === previous.unit ? '' : drop.unit} × ${drop.reps}`;
+}
+
+/** A set with its drops on one line: "72.5kg × 9 → 57.5 × 6 → 45 × 6". */
+export function fmtSetChain(main: Pick<SetEntry, 'weight' | 'unit' | 'reps' | 'side'>, drops: Segment[]): string {
+  return [fmtSet(main), ...drops.map((d, i) => fmtDrop(d, drops[i - 1] ?? main))].join(' → ');
+}
+
 export function fmtDate(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });

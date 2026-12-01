@@ -27,6 +27,8 @@ interface Props {
   onSubmit: () => void;
   onDelete?: () => void;
   onCancel?: () => void;
+  /** given when a drop can be added to the set being edited */
+  onDrop?: () => void;
 }
 
 const SIDES = [
@@ -40,7 +42,7 @@ export const UNITS = [
 const RIRS = [{ value: -1, label: '–' }, ...[0, 1, 2, 3, 4].map((n) => ({ value: n, label: String(n) }))];
 
 /** Presentational form shared by "add set" and "edit set". */
-export function SetForm({ draft, unit, unilateral, submitLabel, busy = false, onChange, onUnitChange, onSubmit, onDelete, onCancel }: Props) {
+export function SetForm({ draft, unit, unilateral, submitLabel, busy = false, onChange, onUnitChange, onSubmit, onDelete, onCancel, onDrop }: Props) {
   const [more, setMore] = useState(draft.rir !== undefined || draft.note !== '');
   const patch = (p: Partial<SetDraft>) => onChange({ ...draft, ...p });
 
@@ -56,6 +58,12 @@ export function SetForm({ draft, unit, unilateral, submitLabel, busy = false, on
         <Stepper label="Weight" value={draft.weight} step={weightStep(unit)} limit={clampWeight} unit={unit} onChange={(weight) => patch({ weight })} />
         <Stepper label="Reps" value={draft.reps} step={1} limit={clampReps} integer onChange={(reps) => patch({ reps })} />
       </div>
+      {onDrop && (
+        <button type="button" className="ghost" disabled={busy} onClick={onDrop}>
+          <PlusIcon size={18} />
+          Drop
+        </button>
+      )}
       {more ? (
         <div className="more">
           <Segmented small label="RIR" options={RIRS} value={draft.rir ?? -1} onChange={(v) => patch({ rir: v < 0 ? undefined : v })} />
