@@ -45,7 +45,7 @@ Replace the "RUTINA GYM 2026.xlsx" weekly-matrix spreadsheet with a mobile-first
 ## Tasks
 - [x] T1 Scaffold (Vite + React + TS + vitest + vite-plugin-pwa) + domain: SetEntry, unit conversion, stats (e1RM Epley, top set per session, weekly volume, PRs) with unit tests. Route: delegated.
 - [x] T2 Local persistence: IndexedDB repository, sync outbox store, day templates (seeded, editable), exercise catalog with autocomplete source. Route: delegated.
-- [ ] T3 Logging UI: pick day (defaults to today), exercises prefilled with last session values, +/- steppers, add set, kg/lb toggle per exercise (remembered), unilateral toggle (left/right), swap/add exercise with autocomplete, edit/delete set. Route: delegated.
+- [x] T3 Logging UI: pick day (defaults to today), exercises prefilled with last session values, +/- steppers, add set, kg/lb toggle per exercise (remembered), unilateral toggle (left/right), swap/add exercise with autocomplete, edit/delete set. Route: delegated.
 - [ ] T4 Google Sheets sync: Apps Script (token-protected doGet list / doPost upsert+delete), client sync adapter (outbox flush on save/online/focus, pull+merge last-write-wins), settings screen (URL + token), sync status. Route: delegated.
 - [ ] T5 History + Progress UI: per-exercise charts (top weight and e1RM in kg over time), PR list, weekly volume. Route: delegated.
 - [ ] T6 PWA polish + deploy: manifest, icons, iOS meta/safe areas, GitHub Pages workflow, README with Apps Script + install setup. Route: delegated.
@@ -63,4 +63,4 @@ Replace the "RUTINA GYM 2026.xlsx" weekly-matrix spreadsheet with a mobile-first
 - T1 done, commit 51067c3: `npm test -- --run` 2 files / 18 tests passed; `npx tsc --noEmit` clean; `npm run build` OK (PWA sw generated). Domain in src/workout/domain (types, units, stats, dates, defaults).
 
 ## Next step
-T1–T3 via one delegated writer.
+T4 (Google Sheets sync) onward.
