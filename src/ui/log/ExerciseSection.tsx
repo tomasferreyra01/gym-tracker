@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WorkoutService } from '../../workout/application/workoutService';
+import { compareSets, type ExerciseCard } from '../../workout/domain/dashboard';
 import { nextSetLabel } from '../../workout/domain/sets';
 import type { DayKey, ExercisePrefs, SetEntry, Side, Unit } from '../../workout/domain/types';
 import { convertRounded } from '../../workout/domain/units';
 import { fmtDate, fmtNum, fmtSet } from '../format';
 import { CheckIcon, ChevronRightIcon, SwapIcon } from '../shared/icons';
+import { restTimer } from '../rest/restTimer';
+import { ProgressRing } from '../shared/ProgressRing';
 import { Segmented } from '../shared/Segmented';
+import { Sparkline } from '../shared/Sparkline';
+import { TrendGlyph } from '../shared/TrendGlyph';
 import { useAction } from '../shared/useAction';
 import { useLinger } from '../shared/useLinger';
 import { SetForm, UNITS, type SetDraft } from './SetForm';
@@ -22,10 +27,14 @@ interface Props {
   reveal?: boolean;
   /** sets that were a personal record when logged */
   prIds?: ReadonlySet<string>;
+  /** plan, sparkline and trend of this exercise; missing until the dashboard has loaded */
+  card?: ExerciseCard;
   onToggle: () => void;
   onSwap: () => void;
   onChanged: () => void;
 }
+
+const SPARK_LABEL = { e1rm: 'Estimated 1RM', weight: 'Top weight', reps: 'Most reps' } as const;
 
 /** Matches the collapse transition in styles.css. */
 const COLLAPSE_MS = 320;
@@ -40,7 +49,7 @@ function nextSide(sets: SetEntry[], unilateral: boolean): Side {
 }
 
 /** Container for one exercise: owns prefs, previous-session reference and the add draft. */
-export function ExerciseSection({ service, date, dayKey, exercise, sets, expanded, reveal = false, prIds, onToggle, onSwap, onChanged }: Props) {
+export function ExerciseSection({ service, date, dayKey, exercise, sets, expanded, reveal = false, prIds, card, onToggle, onSwap, onChanged }: Props) {
   const [prefs, setPrefs] = useState<ExercisePrefs | null>(null);
   const [prev, setPrev] = useState<{ date: string; sets: SetEntry[] } | undefined>();
   const [draft, setDraft] = useState<SetDraft>(FALLBACK);
@@ -119,20 +128,44 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
     });
     adjusted.current = false; // the next set starts from a fresh suggestion
     setFreshId(logged.id);
+    restTimer.start(logged.createdAt); // the rest starts (or restarts) with every logged set
     onChanged();
   };
 
   const summary = sets.map((s) => `${fmtNum(s.weight)}×${s.reps}`).join(' · ');
+  const planned = card?.planned;
+  const complete = card?.complete ?? false;
+  const comparison = prev ? compareSets(sets, prev.sets) : [];
+  const sparkLabel = card ? `${SPARK_LABEL[card.spark.metric]}, last ${card.spark.values.length} sessions` : '';
 
   return (
-    <section ref={root} className={expanded ? 'exercise open' : 'exercise'}>
-      <button type="button" className="row exercise-head" aria-expanded={expanded} onClick={onToggle}>
-        <span className="exercise-name">{exercise}</span>
-        {sets.length > 0 && (
-          <span className="exercise-summary" aria-label={`${sets.length} ${sets.length === 1 ? 'set' : 'sets'} logged`}>
-            {summary}
+    <section ref={root} className={`exercise${expanded ? ' open' : ''}${complete ? ' done' : ''}`}>
+      <button type="button" className="exercise-head" aria-expanded={expanded} onClick={onToggle}>
+        <span className="exercise-status">
+          {complete ? (
+            <span className="done-mark" role="img" aria-label="Done">
+              <CheckIcon size={15} />
+            </span>
+          ) : (
+            <ProgressRing progress={planned ? sets.length / planned : 0} size={26} stroke={3} />
+          )}
+        </span>
+        <span className="exercise-text">
+          <span className="exercise-name">{exercise}</span>
+          <span className="exercise-summary">
+            <span className="exercise-count" aria-label={`${sets.length} of ${planned ?? '?'} sets logged`}>
+              {sets.length}/{planned ?? '–'}
+            </span>
+            {summary && <span className="exercise-sets">{summary}</span>}
+            {card !== undefined && card.prCount > 0 && (
+              <span className="pr-badge" title="Personal record today">
+                PR
+              </span>
+            )}
           </span>
-        )}
+        </span>
+        {card && <Sparkline values={card.spark.values} label={sparkLabel} />}
+        {card?.trend && <TrendGlyph trend={card.trend} />}
         <span className="chevron">
           <ChevronRightIcon size={18} />
         </span>
@@ -158,15 +191,30 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
               </button>
             </div>
 
-            <p className="prev">
-              {prev ? (
-                <>
-                  <span className="prev-label">Last · {fmtDate(prev.date)}</span> {prev.sets.map(fmtSet).join(', ')}
-                </>
-              ) : (
-                'No previous session'
-              )}
-            </p>
+            {prev ? (
+              <table className="compare">
+                <thead>
+                  <tr>
+                    <th scope="col" aria-label="Set" />
+                    <th scope="col">Last · {fmtDate(prev.date)}</th>
+                    <th scope="col">Today</th>
+                    <th scope="col" aria-label="Change" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparison.map((row) => (
+                    <tr key={row.label}>
+                      <th scope="row">{row.label}</th>
+                      <td>{row.previous ? fmtSet({ ...row.previous, side: 'both' }) : '–'}</td>
+                      <td className={row.today ? 'now' : undefined}>{row.today ? fmtSet({ ...row.today, side: 'both' }) : '–'}</td>
+                      <td>{row.trend && <TrendGlyph trend={row.trend} size={14} />}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <p className="prev">No previous session</p>
+            )}
 
             <SetList sets={sets} unilateral={unilateral} freshId={freshId} prIds={prIds} onChanged={onChanged} onEditing={setEditing} />
 

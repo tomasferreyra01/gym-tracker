@@ -3,6 +3,7 @@ import { LogScreen } from './log/LogScreen';
 import { ProgressScreen } from './progress/ProgressScreen';
 import { notices, useNotice } from './notices';
 import { attachSyncTriggers, createServices, ServicesContext, useSyncStatus, type Services } from './services';
+import { RestTimerPill } from './rest/RestTimerPill';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { HistoryScreen } from './history/HistoryScreen';
 import { LogIcon } from './shared/icons';
@@ -100,6 +101,12 @@ function Shell({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
 
   return (
     <>
+      {/* Soft accent glow drifting behind everything; cards are tinted glass over it. */}
+      <div className="ambient" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </div>
       <NoticeBanner />
       <main>
         <p className="brand">
@@ -127,6 +134,7 @@ function Shell({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
           </div>
         )}
       </main>
+      <RestTimerPill />
       <TabBar active={tab} onChange={switchTab} settingsBadge={<SyncIndicator status={status} />} />
     </>
   );

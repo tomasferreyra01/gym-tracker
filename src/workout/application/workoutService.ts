@@ -108,8 +108,6 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
     // ---- sets ----
     previousSession,
     getDaySets: (date: string) => ports.sets.listByDate(date),
-    /** Ids of the sets that were a personal record when logged (see `prSetIds`). */
-    getRecordSetIds: async (): Promise<Set<string>> => prSetIds(await ports.sets.listAll()),
     /**
      * What the Log tab shows about today for the given exercises: summary, one card per exercise
      * and the ids of the sets that were a personal record when logged (see `prSetIds`).

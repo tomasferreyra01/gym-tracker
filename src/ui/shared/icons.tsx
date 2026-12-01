@@ -103,3 +103,28 @@ export const SettingsIcon = (p: Props) => (
     <circle cx="9" cy="16" r="2" />
   </Icon>
 );
+
+export const TrendUpIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M6 18L18 6M9 6h9v9" />
+  </Icon>
+);
+
+export const TrendFlatIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M4 12h16M14 6l6 6-6 6" />
+  </Icon>
+);
+
+export const TrendDownIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M6 6l12 12M9 18h9V9" />
+  </Icon>
+);
+
+export const TimerIcon = (p: Props) => (
+  <Icon {...p}>
+    <circle cx="12" cy="13.5" r="7.5" />
+    <path d="M12 9.5v4l2.5 2M9.5 3h5" />
+  </Icon>
+);

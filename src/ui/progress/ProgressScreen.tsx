@@ -1,15 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
+import { bestWithDelta } from '../../workout/domain/dashboard';
 import { exerciseRecords, exerciseSeries, exercisesByUsage, weeklyVolume } from '../../workout/domain/stats';
 import type { SetEntry, Unit } from '../../workout/domain/types';
 import { buildCatalog, rankCatalog } from '../../workout/domain/catalog';
 import { kgToLb } from '../../workout/domain/units';
 import { fmtDate, fmtNum } from '../format';
 import { useServices } from '../services';
+import { useToday } from '../useToday';
+import { TrendGlyph } from '../shared/TrendGlyph';
 import { ExercisePicker } from '../shared/ExercisePicker';
 import { ChevronDownIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
 import { UNITS } from '../log/SetForm';
 import { BarChart, LineChart } from './charts';
+
+const HERO_LABEL = { e1rm: 'Best estimated 1RM', weight: 'Heaviest', reps: 'Most reps in a set' } as const;
 
 const SCOPES = [
   { value: 'exercise' as const, label: 'This exercise' },
@@ -25,6 +30,7 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
   const [picking, setPicking] = useState(false);
   const [unit, setUnit] = useState<Unit>('kg');
   const [scope, setScope] = useState<'exercise' | 'all'>('exercise');
+  const today = useToday();
 
   // Reloads when the tab is shown again and when sync changed local data; the chosen exercise is kept.
   useEffect(() => {
@@ -62,6 +68,15 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
   const shown = (kg: number) => fmtNum(+conv(kg).toFixed(1));
   // Bodyweight exercises (every set at weight 0) have no weight to chart: reps tell the story.
   const weighted = series.some((s) => s.topWeightKg > 0);
+  // The one number that sums the exercise up: best estimated 1RM, top weight when no session can
+  // give an estimate (all high-rep sets), most reps for bodyweight.
+  const metric = !weighted ? 'reps' : series.some((s) => s.e1rmKg !== null) ? 'e1rm' : 'weight';
+  const best = bestWithDelta(
+    series.map((s) => ({ date: s.date, value: metric === 'reps' ? s.topReps : metric === 'e1rm' ? s.e1rmKg : s.topWeightKg })),
+    today,
+  );
+  const amount = (v: number) => (metric === 'reps' ? fmtNum(v) : shown(v));
+  const change = best?.change;
   return (
     <div className="screen">
       <header className="screen-head">
@@ -76,6 +91,22 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
       </div>
 
       {series.length === 0 && <p className="empty">No sets logged for {exercise} yet.</p>}
+
+      {best && (
+        <section className="hero progress-hero" aria-label="Best">
+          <span className="hero-label">{HERO_LABEL[metric]}</span>
+          <span className="progress-hero-value">
+            {amount(best.current)}
+            {metric !== 'reps' && <small>{u}</small>}
+          </span>
+          {change !== undefined && (
+            <span className={`hero-delta trend-${change > 0 ? 'up' : 'flat'}`}>
+              <TrendGlyph trend={change > 0 ? 'up' : 'flat'} size={14} />
+              {change > 0 ? `${amount(change)}${metric === 'reps' ? ' reps' : ` ${u}`} in 4 weeks` : 'No change in 4 weeks'}
+            </span>
+          )}
+        </section>
+      )}
 
       {records?.mostReps && (
         <section className="section">
@@ -135,8 +166,9 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
               key={exercise}
               ariaLabel={`Top weight and estimated 1RM per session for ${exercise}`}
               labels={series.map((s) => fmtDate(s.date))}
+              unit={u}
               series={[
-                { name: 'e1RM', className: 'series-2', values: series.map((s) => (s.e1rmKg === null ? null : conv(s.e1rmKg))) },
+                { name: 'Est. 1RM', className: 'series-2', values: series.map((s) => (s.e1rmKg === null ? null : conv(s.e1rmKg))) },
                 { name: 'Top weight', className: 'series-1', values: series.map((s) => conv(s.topWeightKg)) },
               ]}
             />

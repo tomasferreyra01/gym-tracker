@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Dashboard } from '../../workout/domain/dashboard';
 import { dayKeyFor, fromLocalDate } from '../../workout/domain/dates';
 import { DAY_KEYS, type DayKey, type SetEntry } from '../../workout/domain/types';
 import { normalizeName } from '../../workout/domain/units';
@@ -9,6 +10,7 @@ import { ExercisePicker } from '../shared/ExercisePicker';
 import { PlusIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
 import { ExerciseSection } from './ExerciseSection';
+import { TodayHero } from './TodayHero';
 
 const DAY_LABELS: Record<DayKey, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri' };
 const DAY_OPTIONS = DAY_KEYS.map((k) => ({ value: k, label: DAY_LABELS[k] }));
@@ -16,6 +18,8 @@ const DAY_OPTIONS = DAY_KEYS.map((k) => ({ value: k, label: DAY_LABELS[k] }));
 function fmtToday(date: string): string {
   return fromLocalDate(date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 }
+
+const EMPTY: Dashboard = { cards: [], summary: { setsDone: 0, setsPlanned: 0, progress: 0, volumeKg: 0, prCount: 0 } };
 
 const same = (a: string | null, b: string) => a !== null && normalizeName(a) === normalizeName(b);
 
@@ -38,6 +42,7 @@ export function LogScreen({ active, dataVersion }: Props) {
   const [exercises, setExercises] = useState<string[]>([]);
   const [daySets, setDaySets] = useState<SetEntry[]>([]);
   const [prIds, setPrIds] = useState<ReadonlySet<string>>(new Set());
+  const [board, setBoard] = useState<Dashboard>(EMPTY);
   const [open, setOpen] = useState<string | null>(null);
   /** exercise just added or swapped in: scrolled into view once it is rendered */
   const [reveal, setReveal] = useState<string | null>(null);
@@ -59,16 +64,13 @@ export function LogScreen({ active, dataVersion }: Props) {
   const latest = useRef(0);
   const reload = useCallback(async () => {
     const request = ++latest.current;
-    const [session, sets, templates, records] = await Promise.all([
-      workout.getSession(date, dayKey),
-      workout.getDaySets(date),
-      workout.getTemplates(),
-      workout.getRecordSetIds(),
-    ]);
+    const [session, sets, templates] = await Promise.all([workout.getSession(date, dayKey), workout.getDaySets(date), workout.getTemplates()]);
+    const { prIds: records, ...dashboard } = await workout.getDashboard(date, dayKey, session);
     if (request !== latest.current) return; // a newer reload (other day/date) already took over
     setExercises(session);
     setDaySets(sets);
     setPrIds(records);
+    setBoard(dashboard);
     setTitle(templates.find((t) => t.dayKey === dayKey)?.title ?? '');
   }, [workout, date, dayKey]);
 
@@ -94,12 +96,15 @@ export function LogScreen({ active, dataVersion }: Props) {
     setReveal(name);
   };
 
+  const cards = useMemo(() => new Map(board.cards.map((c) => [normalizeName(c.exercise), c])), [board]);
+
   return (
     <div className="screen">
       <header className="screen-head">
         <p className="eyebrow">{fmtToday(date)}</p>
         <h1>{title ? sentenceCase(title) : 'Log'}</h1>
       </header>
+      <TodayHero summary={board.summary} active={active} />
       <div className="screen-bar">
         <Segmented
           label="Day"
@@ -113,7 +118,7 @@ export function LogScreen({ active, dataVersion }: Props) {
         />
       </div>
 
-      <div className="group exercise-list">
+      <div className="exercise-list">
         {exercises.map((name) => (
           <ExerciseSection
             key={name}
@@ -125,6 +130,7 @@ export function LogScreen({ active, dataVersion }: Props) {
             expanded={same(open, name)}
             reveal={same(reveal, name)}
             prIds={prIds}
+            card={cards.get(normalizeName(name))}
             onToggle={() => {
               setReveal(null);
               setOpen(same(open, name) ? null : name);

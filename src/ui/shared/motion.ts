@@ -2,7 +2,7 @@
 export const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
 export const SPRING = 'cubic-bezier(0.34, 1.36, 0.64, 1)';
 
-const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const reducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
  * Plays a one-off animation on an element (Web Animations API). Unlike a CSS animation it does not
