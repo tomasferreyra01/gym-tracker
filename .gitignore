@@ -10,3 +10,7 @@ dev-dist
 *.csv
 .env
 .env.*
+
+# Built history import (personal training data)
+tools/import/out/
+__pycache__/
