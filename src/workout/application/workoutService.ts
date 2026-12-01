@@ -107,6 +107,7 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
     // ---- sets ----
     exerciseSetsOn,
     previousSession,
+    getDaySets: (date: string) => ports.sets.listByDate(date),
 
     async logSet(input: LogSetInput): Promise<SetEntry> {
       const existing = (await exerciseSetsOn(input.date, input.exercise)).filter((s) => s.side === input.side);
