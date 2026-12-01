@@ -57,6 +57,7 @@ Replace the "RUTINA GYM 2026.xlsx" weekly-matrix spreadsheet with a mobile-first
 - [x] T13 Design polish: "Gym Tracker" title, liquid glass, bordeaux-pink secondary accent, meaningful animations. Route: delegated.
 - [x] T14 "Live dashboard" redesign: today summary hero, per-exercise sparklines and trends, rest timer, richer History/Progress; combined with the "depth and glass" direction (ambient accent glow, layered glass cards, bolder titles, zoom/fade screen transitions). Route: delegated.
 - [x] T15 Decouple routines from weekdays: routine ids, editable weekly schedule, set.routineId migration, protocol v3. Route: delegated.
+- [x] T16 Weekly routine order: suggest the first routine of the weekly order not yet done this week (resets Monday); replaces the weekday→routine schedule. Route: delegated.
 - [ ] T7 (deferred) Import historical xlsx data.
 
 ## Acceptance criteria
@@ -191,3 +192,19 @@ Smoke test T14 on the iPhone in light and dark (scroll smoothness with the glow,
 
 ## Next step (after T15)
 Redeploy `Code.gs` as a new version of the existing deployment (protocol 3) and tap Sync now; check on the iPhone that Monday opens Hamstring with last Friday as its reference, the schedule pickers and the chip row; then push `feat/routine-schedule`. T7 import stays deferred. Engram mirror of this document: pending (the writer had no memory tools loaded).
+
+- T16 done on branch `feat/routine-schedule` (route: delegated, single writer; trigger: 2+ non-trivial files), commits 313f8cc (domain, repository, service, tests) and 415a15d (ui, README). `npm test -- --run` 18 files / 232 tests passed; `npx tsc --noEmit` clean; `npm run build` OK; `VITE_BASE=/gym-tracker/ npm run build` OK; `dist/index.html` has one `<script type="module" src>` and no inline script in both builds. Headless Chrome smoke on `vite preview` (390x844, clock shifted, a v5 database seeded with the T15 schedule before the build loads): 29/29 checks, zero CSP violations or console errors, service worker active, no animations under reduced motion. Scenarios: A Monday with nothing done opens Hamstring; B Monday missed, Tuesday still opens Hamstring; C Hamstring + Push done, Thursday opens Pull; D all five done shows Week complete; the following Monday starts from Hamstring again. Screenshots in the session scratchpad `screens-v5/`. Not verified on the device.
+  - Model: `WeeklyOrder` (routine ids, each once) replaces `WeekSchedule`, in the `meta` store under `weeklyOrder`, on the device only. Domain in `src/workout/domain/weeklyOrder.ts` (`weekStart`, `doneThisWeek`, `suggestedRoutine`, `defaultRoutine`, `orderFromSchedule`, order editing); the routine helpers that lived in `schedule.ts` (`legacyRoutineId`, `cleanRoutineTitle`, `newRoutineId`) moved to `routines.ts`. New port `sets.listBetween(from, to)` on the existing `by-date` index.
+  - Behaviour: the suggestion is the first routine of the order with no live set dated in the current week (Monday to Sunday, local). A missed day waits; a routine done out of turn is skipped when its turn comes; routines outside the order never count. The Log opens the routine of today's latest set, else the suggestion; with nothing to suggest and nothing logged today it shows "Week complete" (or "Your weekly order is empty") and every routine can still be picked. Chips follow the order and read "Done" (check), "Up next" (accent) or the position; weekday labels and rest days are gone.
+  - Migration: no IndexedDB version bump. The first read of the order turns a stored `schedule` into the order it stood for (Monday to Sunday, rest skipped, each routine once), stores it and deletes `schedule`, in one transaction (tested). The user's schedule yields hamstring, push, pull, squat, upper, which is also the default on a fresh install. The v4 -> v5 upgrade no longer writes a schedule.
+  - Decisions and deviations:
+    - A routine counts as done from its first set, so the routine being logged today already shows "Done" and the next one "Up next"; the Log still stays on today's routine.
+    - Sets dated later in the same week count too (the week is read whole), which only matters for edited or imported dates.
+    - An emptied order is stored as `[]` and stays empty (it does not fall back to the default); a routine deleted elsewhere but left in the order is ignored.
+    - A schedule that used a routine on two weekdays keeps it once: the order has no duplicates, as requested.
+    - Settings reorders with up/down buttons like the routine editor; no drag. Routines outside the order are offered as "+ Title" chips under the list. Settings order: Weekly order, Routines, Rest timer, Sync.
+    - Commit 313f8cc alone does not typecheck the UI (it removes what the old screens imported); 415a15d completes it. Tests pass at both.
+    - No sync or protocol change; `Code.gs` untouched.
+
+## Next step (after T16)
+Check on the iPhone that the Log opens Hamstring at the start of the week, that a missed day keeps the same suggestion, and the Weekly order list in Settings; the `Code.gs` redeploy from T15 (protocol 3) is still required; then push `feat/routine-schedule`. T7 import stays deferred. Engram mirror of this document: pending (the writer did not write to memory).
