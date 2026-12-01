@@ -50,7 +50,7 @@ Replace the "RUTINA GYM 2026.xlsx" weekly-matrix spreadsheet with a mobile-first
 - [x] T5 History + Progress UI: per-exercise charts (top weight and e1RM in kg over time), PR list, weekly volume. Route: delegated.
 - [x] T6 PWA polish + deploy: manifest, icons, iOS meta/safe areas, GitHub Pages workflow, README with Apps Script + install setup. Route: delegated.
 - [x] T8 Visual redesign: minimal Apple/Vercel aesthetic. Route: delegated.
-- [ ] T9 Fix data integrity and sync findings F1–F12. Route: delegated.
+- [x] T9 Fix data integrity and sync findings F1–F12. Route: delegated.
 - [ ] T10 Fix security findings S1–S9. Route: delegated.
 - [ ] T11 Fix UI findings U1–U18. Route: delegated.
 - [ ] T12 Cleanup items from the review. Route: delegated.
@@ -81,3 +81,18 @@ Replace the "RUTINA GYM 2026.xlsx" weekly-matrix spreadsheet with a mobile-first
 Smoke test on device (including the T8 redesign in light and dark), then push to personal GitHub; T7 import deferred.
 
 - 2026-12-01: all commits re-authored to tomasferreyra01 <tomasferreyra62@gmail.com> before first push; hashes above predate the rewrite (map by commit subject). Publishing to github.com/tomasferreyra01/gym-tracker (public) with GitHub Pages via Actions.
+
+- T9 done on branch `fix/review-2026-12-01` (route: delegated, single writer; trigger: 2+ non-trivial files), commits bc7023f (apps-script), 4de5189 (sync/storage), e7ed6b1 (ui). `npm test -- --run` 11 files / 92 tests passed; `npx tsc --noEmit` clean; `npm run build` OK; `VITE_BASE=/gym-tracker/ npm run build` OK. Regression tests for F2, F3, F6 and F7 were written first and observed failing on the old code (4 failed / 72 passed) before the fixes. Headless Chrome smoke on the production build (390x844): Log renders today's template, a double tap on "Add set" stores one set, History shows it, switching tabs keeps the open exercise. About 1,150 added / 250 removed lines, above the 400-line heuristic: twelve findings across server, storage, sync and UI, more than half of it tests. Not verified: `Code.gs` against real Google services (pure functions only), a real iPhone.
+  - F1 fixed: `useToday` re-reads the local date at midnight and on visibilitychange/focus/pageshow; the chosen day is remembered per date, so it resets only when the date changes.
+  - F2 fixed: `SetRepository.update`/`softDelete` stamp `max(now, stored + 1)` inside one transaction; `applyOps` returns `current` (the stored record of every op refused as stale) and the client applies it with `applyRemote`.
+  - F3 fixed: `SetRepository.append` computes `setNumber` inside the write transaction; `useAction` allows one save/delete at a time and disables the form buttons.
+  - F4 fixed: screens stay mounted (inactive ones are `hidden`) and reload on `dataVersion`/activation instead of remounting; per-tab scroll position is restored; the day defaults to the `dayKey` of the sets already logged today.
+  - F5 fixed: pulls take the script lock; `nextSyncedAt` = `max(now, latest stamp + 1 ms)`; changed rows are written per run of adjacent rows plus one append block.
+  - F6 fixed: sync runs and `saveConfig` go through one queue; timers are cancelled on save; `SyncStateRepository.switchRemote` stores the new config and re-queues every set in one transaction (replaces `requeueAll`).
+  - F7 fixed: `OutboxEntry` is `{ id, seq }` with a persistent counter in `meta`; IndexedDB v3 migration renumbers pending entries in `queuedAt` order (test: v2 -> v3 keeps sets, sync state, prefs and outbox order). `OutboxEntry.op` was removed here (it was a T12 cleanup item).
+  - F8 fixed: an unreadable stored `updatedAt` counts as older than anything; rows without a usable `syncedAt` are stamped on pull; the client counts invalid rows (`ignoredRows`, shown in Settings) instead of dropping them silently. The cursor still advances past invalid rows (otherwise every later pull would be a full pull).
+  - F9 fixed: `openGymDb` handles blocked/blocking/terminated; `createDbSource` reopens after the connection is lost; failed writes and unhandled rejections surface in an app-wide banner (`src/ui/notices.ts`).
+  - F10 fixed: `navigator.storage.persist()` is requested at startup (best effort).
+  - F11 fixed: delete ops carry the full record; the server stores a tombstone row for ids it has never seen.
+  - F12 fixed: gateway timeout 60 s, default batch 50.
+  - Also done while rewriting `LogScreen.reload`: stale responses are ignored (U17).
