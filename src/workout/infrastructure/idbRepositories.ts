@@ -5,6 +5,7 @@ import type {
   PrefsRepository,
   SessionPlanRepository,
   SetRepository,
+  SyncStateRepository,
   TemplateRepository,
 } from '../application/ports';
 import { DEFAULT_TEMPLATES } from '../domain/defaults';
@@ -59,6 +60,16 @@ export function createSetRepository(db: Db, now: () => number = Date.now): SetRe
       }
       await tx.done;
       return applied;
+    },
+    async requeueAll() {
+      const tx = db.transaction(['sets', 'outbox'], 'readwrite');
+      const all = await tx.objectStore('sets').getAll();
+      const queuedAt = now();
+      for (const s of all) {
+        await tx.objectStore('outbox').put({ id: s.id, op: s.deleted ? 'delete' : 'upsert', queuedAt });
+      }
+      await tx.done;
+      return all.length;
     },
   };
 }
@@ -124,6 +135,15 @@ export function createPlanRepository(db: Db): SessionPlanRepository {
   };
 }
 
+export function createSyncStateRepository(db: Db): SyncStateRepository {
+  return {
+    load: async () => (await db.get('meta', 'sync')) ?? { url: '', token: '' },
+    async save(state) {
+      await db.put('meta', state, 'sync');
+    },
+  };
+}
+
 export function createIdbPorts(db: Db, now: () => number = Date.now): Ports {
   return {
     sets: createSetRepository(db, now),
@@ -131,5 +151,6 @@ export function createIdbPorts(db: Db, now: () => number = Date.now): Ports {
     templates: createTemplateRepository(db),
     prefs: createPrefsRepository(db),
     plans: createPlanRepository(db),
+    syncState: createSyncStateRepository(db),
   };
 }

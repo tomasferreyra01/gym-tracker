@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { openDB } from 'idb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createWorkoutService, type WorkoutService } from '../application/workoutService';
 import type { Ports } from '../application/ports';
@@ -60,6 +61,35 @@ describe('set repository + outbox', () => {
     expect((await ports.sets.get('a'))!.weight).toBe(100);
     expect(await ports.sets.get('b')).toBeDefined();
     expect(await ports.outbox.count()).toBe(0);
+  });
+});
+
+describe('schema upgrade and sync state', () => {
+  it('upgrades a v1 database without losing sets and adds the sync state store', async () => {
+    const v1 = await openDB('upgrade-test', 1, {
+      upgrade(db) {
+        db.createObjectStore('sets', { keyPath: 'id' }).createIndex('by-date', 'date');
+        for (const [name, keyPath] of [['outbox', 'id'], ['templates', 'dayKey'], ['prefs', 'key'], ['plans', 'date']]) {
+          db.createObjectStore(name, { keyPath });
+        }
+      },
+    });
+    await v1.put('sets', makeSet({ id: 'old' }));
+    v1.close();
+
+    const upgraded = createIdbPorts(await openGymDb('upgrade-test'));
+    expect(await upgraded.sets.get('old')).toBeDefined();
+    expect(await upgraded.syncState.load()).toEqual({ url: '', token: '' });
+    await upgraded.syncState.save({ url: 'https://x/exec', token: 't', cursor: 'c' });
+    expect(await upgraded.syncState.load()).toEqual({ url: 'https://x/exec', token: 't', cursor: 'c' });
+  });
+  it('requeueAll queues every stored set, tombstones as deletes', async () => {
+    await ports.sets.save(makeSet({ id: 'a' }));
+    await ports.sets.save(makeSet({ id: 'b' }));
+    await ports.sets.softDelete('b', 2000);
+    await ports.outbox.acknowledge(await ports.outbox.listPending());
+    expect(await ports.sets.requeueAll()).toBe(2);
+    expect((await ports.outbox.listPending()).map((e) => `${e.id}:${e.op}`).sort()).toEqual(['a:upsert', 'b:delete']);
   });
 });
 

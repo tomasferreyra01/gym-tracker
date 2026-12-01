@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { LogScreen } from './log/LogScreen';
-import { createServices, ServicesContext, type Services } from './services';
+import { attachSyncTriggers, createServices, ServicesContext, useSyncStatus, type Services } from './services';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { Placeholder } from './shared/Placeholder';
+import { SyncIndicator } from './shared/SyncIndicator';
 import { TabBar, type Tab } from './TabBar';
 
 export function App() {
@@ -14,18 +15,30 @@ export function App() {
     createServices().then(setServices, (e: unknown) => setError(String(e)));
   }, []);
 
+  useEffect(() => (services ? attachSyncTriggers(services.sync) : undefined), [services]);
+
   if (error) return <p className="muted pad">Could not open local storage: {error}</p>;
   if (!services) return <p className="muted pad">Loading…</p>;
 
   return (
     <ServicesContext.Provider value={services}>
+      <Shell tab={tab} onTab={setTab} />
+    </ServicesContext.Provider>
+  );
+}
+
+function Shell({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
+  const status = useSyncStatus();
+  return (
+    <>
+      {/* Data screens remount when a pull brought in remote changes, so they show fresh data. */}
       <main>
-        {tab === 'log' && <LogScreen />}
+        {tab === 'log' && <LogScreen key={status.dataVersion} />}
         {tab === 'history' && <Placeholder title="History" note="Coming soon." />}
         {tab === 'progress' && <Placeholder title="Progress" note="Coming soon." />}
         {tab === 'settings' && <SettingsScreen />}
       </main>
-      <TabBar active={tab} onChange={setTab} />
-    </ServicesContext.Provider>
+      <TabBar active={tab} onChange={onTab} settingsBadge={<SyncIndicator status={status} />} />
+    </>
   );
 }
