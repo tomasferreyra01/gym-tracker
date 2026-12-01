@@ -3,8 +3,9 @@ import { createSyncService, type SyncService, type SyncStatus } from '../workout
 import { createWorkoutService, type WorkoutService } from '../workout/application/workoutService';
 import type { Ports, SetRepository } from '../workout/application/ports';
 import { createAppsScriptGateway } from '../workout/infrastructure/appsScriptGateway';
-import { openGymDb } from '../workout/infrastructure/db';
+import { createDbSource, type DbEvent } from '../workout/infrastructure/db';
 import { createIdbPorts } from '../workout/infrastructure/idbRepositories';
+import { notices } from './notices';
 
 export interface Services {
   ports: Ports;
@@ -20,6 +21,16 @@ function withSyncTrigger(sets: SetRepository, onChange: () => void): SetReposito
       await sets.save(set);
       onChange();
     },
+    async append(set) {
+      const result = await sets.append(set);
+      onChange();
+      return result;
+    },
+    async update(id, now, change) {
+      const result = await sets.update(id, now, change);
+      if (result) onChange();
+      return result;
+    },
     async softDelete(id, now) {
       const result = await sets.softDelete(id, now);
       onChange();
@@ -28,10 +39,20 @@ function withSyncTrigger(sets: SetRepository, onChange: () => void): SetReposito
   };
 }
 
+function onDbEvent(event: DbEvent) {
+  if (event === 'blocked') notices.show({ text: 'Close the other tabs or windows of this app to finish updating it.' });
+  if (event === 'blocking') notices.show({ text: 'The app was updated in another tab. Reload to keep logging.', reload: true });
+  // 'terminated': nothing to show, the next read or write reopens the database.
+}
+
 /** Composition root: the only place that wires IndexedDB / network adapters to the application layer. */
 export async function createServices(): Promise<Services> {
-  const db = await openGymDb();
-  const base = createIdbPorts(db);
+  const open = createDbSource(undefined, onDbEvent);
+  await open(); // fail here, visibly, if local storage cannot be opened at all
+  if (notices.get() && !notices.get()!.reload) notices.dismiss(); // the "blocked" wait is over
+  // Ask the browser not to evict the data under storage pressure (it is the only copy until synced).
+  void navigator.storage?.persist?.().catch(() => undefined);
+  const base = createIdbPorts(open);
   const sync = createSyncService(base, createAppsScriptGateway(), {
     isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
   });

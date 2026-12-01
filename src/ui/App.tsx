@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LogScreen } from './log/LogScreen';
+import { notices, useNotice } from './notices';
 import { attachSyncTriggers, createServices, ServicesContext, useSyncStatus, type Services } from './services';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { HistoryScreen } from './history/HistoryScreen';
@@ -19,8 +20,29 @@ export function App() {
 
   useEffect(() => (services ? attachSyncTriggers(services.sync) : undefined), [services]);
 
-  if (error) return <p className="muted pad">Could not open local storage: {error}</p>;
-  if (!services) return <p className="muted pad">Loading…</p>;
+  // Safety net: a rejected promise nobody handled is most likely a failed local write.
+  useEffect(() => {
+    const onRejection = (event: PromiseRejectionEvent) => notices.reportError(event.reason);
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => window.removeEventListener('unhandledrejection', onRejection);
+  }, []);
+
+  if (error) {
+    return (
+      <>
+        <NoticeBanner />
+        <p className="muted pad">Could not open local storage: {error}</p>
+      </>
+    );
+  }
+  if (!services) {
+    return (
+      <>
+        <NoticeBanner />
+        <p className="muted pad">Loading…</p>
+      </>
+    );
+  }
 
   return (
     <ServicesContext.Provider value={services}>
@@ -29,22 +51,78 @@ export function App() {
   );
 }
 
+function NoticeBanner() {
+  const notice = useNotice();
+  if (!notice) return null;
+  return (
+    <div className="banner" role="alert">
+      <span>{notice.text}</span>
+      {notice.reload ? (
+        <button type="button" onClick={() => window.location.reload()}>
+          Reload
+        </button>
+      ) : (
+        <button type="button" onClick={notices.dismiss}>
+          Dismiss
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Screens stay mounted once shown and are only hidden while another tab is active, so a set
+ * being typed, the open exercise or the chosen day survive both a tab switch and a background
+ * sync. Each screen reloads its data when it becomes active or when sync changed local data.
+ */
 function Shell({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
   const status = useSyncStatus();
+  const [visited, setVisited] = useState<ReadonlySet<Tab>>(() => new Set([tab]));
+  const scroll = useRef<Partial<Record<Tab, number>>>({});
+  const shown = useRef(tab);
+
+  const switchTab = (next: Tab) => {
+    scroll.current[tab] = window.scrollY;
+    if (!visited.has(next)) setVisited(new Set([...visited, next]));
+    onTab(next);
+  };
+
+  // All screens share the page scroll: restore each tab's own position when it comes back.
+  useLayoutEffect(() => {
+    if (shown.current === tab) return;
+    shown.current = tab;
+    window.scrollTo(0, scroll.current[tab] ?? 0);
+  }, [tab]);
+
+  const pane = (id: Tab) => ({ hidden: tab !== id, 'data-tab': id });
+  const data = (id: Tab) => ({ active: tab === id, dataVersion: status.dataVersion });
+
   return (
     <>
-      {/* Data screens remount when a pull brought in remote changes, so they show fresh data. */}
+      <NoticeBanner />
       <main>
-        {tab === 'log' && <LogScreen key={status.dataVersion} />}
-        {tab === 'history' && <HistoryScreen key={status.dataVersion} />}
-        {tab === 'progress' && (
-          <Suspense fallback={<p className="muted pad">Loading…</p>}>
-            <ProgressScreen key={status.dataVersion} />
-          </Suspense>
+        <div {...pane('log')}>
+          <LogScreen {...data('log')} />
+        </div>
+        {visited.has('history') && (
+          <div {...pane('history')}>
+            <HistoryScreen {...data('history')} />
+          </div>
         )}
-        {tab === 'settings' && <SettingsScreen />}
+        {visited.has('progress') && (
+          <div {...pane('progress')}>
+            <Suspense fallback={<p className="muted pad">Loading…</p>}>
+              <ProgressScreen {...data('progress')} />
+            </Suspense>
+          </div>
+        )}
+        {visited.has('settings') && (
+          <div {...pane('settings')}>
+            <SettingsScreen />
+          </div>
+        )}
       </main>
-      <TabBar active={tab} onChange={onTab} settingsBadge={<SyncIndicator status={status} />} />
+      <TabBar active={tab} onChange={switchTab} settingsBadge={<SyncIndicator status={status} />} />
     </>
   );
 }

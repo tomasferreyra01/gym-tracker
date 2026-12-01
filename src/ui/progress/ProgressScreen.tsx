@@ -20,7 +20,7 @@ const SCOPES = [
 ];
 
 /** Container: loads every set once, derives all series/records with the domain stats functions. */
-export default function ProgressScreen() {
+export default function ProgressScreen({ active, dataVersion }: { active: boolean; dataVersion: number }) {
   const { ports } = useServices();
   const [sets, setSets] = useState<SetEntry[] | null>(null);
   const [catalog, setCatalog] = useState<string[]>([]);
@@ -29,13 +29,20 @@ export default function ProgressScreen() {
   const [unit, setUnit] = useState<Unit>('kg');
   const [scope, setScope] = useState<'exercise' | 'all'>('exercise');
 
+  // Reloads when the tab is shown again and when sync changed local data; the chosen exercise is kept.
   useEffect(() => {
+    if (!active) return;
+    let live = true;
     void Promise.all([ports.sets.listAll(), ports.templates.list()]).then(([all, templates]) => {
+      if (!live) return;
       setSets(all);
       setCatalog(buildCatalog(templates, all));
-      setExercise(exercisesByUsage(all)[0]);
+      setExercise((chosen) => chosen ?? exercisesByUsage(all)[0]);
     });
-  }, [ports]);
+    return () => {
+      live = false;
+    };
+  }, [ports, active, dataVersion]);
 
   const conv = (kg: number) => (unit === 'kg' ? kg : kgToLb(kg));
   const series = useMemo(() => (sets && exercise ? exerciseSeries(sets, exercise) : []), [sets, exercise]);

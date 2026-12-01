@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
-import { dayKeyFor, toLocalDate } from '../../workout/domain/dates';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { dayKeyFor, fromLocalDate } from '../../workout/domain/dates';
 import { DAY_KEYS, type DayKey, type SetEntry } from '../../workout/domain/types';
 import { normalizeName } from '../../workout/domain/units';
 import { useServices } from '../services';
+import { useToday } from '../useToday';
 import { ExercisePicker } from '../shared/ExercisePicker';
 import { PlusIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
@@ -12,8 +13,7 @@ const DAY_LABELS: Record<DayKey, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed',
 const DAY_OPTIONS = DAY_KEYS.map((k) => ({ value: k, label: DAY_LABELS[k] }));
 
 function fmtToday(date: string): string {
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  return fromLocalDate(date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 }
 
 /** Template titles are stored upper-case ("PUSH"); a large title reads calmer in sentence case. */
@@ -21,10 +21,19 @@ const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLow
 
 type PickerMode = { kind: 'extra' } | { kind: 'swap'; from: string } | null;
 
-export function LogScreen() {
+interface Props {
+  /** false while another tab is shown (the screen stays mounted to keep its drafts) */
+  active: boolean;
+  /** changes when sync modified local data */
+  dataVersion: number;
+}
+
+export function LogScreen({ active, dataVersion }: Props) {
   const { workout } = useServices();
-  const [date] = useState(() => toLocalDate());
-  const [dayKey, setDayKey] = useState<DayKey>(() => dayKeyFor());
+  const date = useToday();
+  // The day template in use, remembered per date: a new date starts from its own default again.
+  const [choice, setChoice] = useState<{ date: string; dayKey: DayKey } | null>(null);
+  const dayKey = choice?.date === date ? choice.dayKey : dayKeyFor(fromLocalDate(date));
   const [title, setTitle] = useState('');
   const [exercises, setExercises] = useState<string[]>([]);
   const [daySets, setDaySets] = useState<SetEntry[]>([]);
@@ -32,16 +41,31 @@ export function LogScreen() {
   const [picker, setPicker] = useState<PickerMode>(null);
   const [catalog, setCatalog] = useState<string[]>([]);
 
+  // Default for a date: the day already being logged (app relaunched mid-session), else the weekday.
+  useEffect(() => {
+    let live = true;
+    void workout.getDaySets(date).then((sets) => {
+      const logged = sets.reduce<SetEntry | undefined>((last, s) => (!last || s.createdAt > last.createdAt ? s : last), undefined);
+      if (live) setChoice((c) => (c?.date === date ? c : { date, dayKey: logged?.dayKey ?? dayKeyFor(fromLocalDate(date)) }));
+    });
+    return () => {
+      live = false;
+    };
+  }, [workout, date]);
+
+  const latest = useRef(0);
   const reload = useCallback(async () => {
+    const request = ++latest.current;
     const [session, sets, templates] = await Promise.all([workout.getSession(date, dayKey), workout.getDaySets(date), workout.getTemplates()]);
+    if (request !== latest.current) return; // a newer reload (other day/date) already took over
     setExercises(session.exercises);
     setDaySets(sets);
     setTitle(templates.find((t) => t.dayKey === dayKey)?.title ?? '');
   }, [workout, date, dayKey]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    if (active) void reload();
+  }, [reload, active, dataVersion]);
 
   const openPicker = async (mode: Exclude<PickerMode, null>) => {
     setCatalog(await workout.getCatalog());
@@ -71,7 +95,7 @@ export function LogScreen() {
           options={DAY_OPTIONS}
           value={dayKey}
           onChange={(k) => {
-            setDayKey(k);
+            setChoice({ date, dayKey: k });
             setOpen(null);
           }}
         />

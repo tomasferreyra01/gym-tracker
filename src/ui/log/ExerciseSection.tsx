@@ -5,6 +5,7 @@ import { convertWeight, roundToStep, weightStep } from '../../workout/domain/uni
 import { fmtDate, fmtSet } from '../format';
 import { CheckIcon, ChevronRightIcon, SwapIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
+import { useAction } from '../shared/useAction';
 import { SetForm, type SetDraft } from './SetForm';
 
 interface Props {
@@ -32,6 +33,7 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
   const [prev, setPrev] = useState<{ date: string; sets: SetEntry[] } | undefined>();
   const [draft, setDraft] = useState<SetDraft>(FALLBACK);
   const [editing, setEditing] = useState<{ id: string; draft: SetDraft } | null>(null);
+  const { busy, run } = useAction();
 
   const unit: Unit = prefs?.unit ?? 'kg';
   const unilateral = prefs?.unilateral ?? false;
@@ -80,11 +82,12 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
   };
 
   const add = async () => {
+    const side = unilateral ? (draft.side === 'both' ? nextSide() : draft.side) : 'both';
     await service.logSet({
       date,
       dayKey,
       exercise,
-      side: unilateral ? (draft.side === 'both' ? nextSide() : draft.side) : 'both',
+      side,
       weight: draft.weight,
       unit,
       reps: draft.reps,
@@ -128,12 +131,12 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
       {expanded && (
         <div className="exercise-body">
           <div className="prefs-row">
-            <Segmented small label="Unit" options={UNITS} value={unit} onChange={(u) => void changePrefs({ unit: u })} />
+            <Segmented small label="Unit" options={UNITS} value={unit} onChange={(u) => run(() => changePrefs({ unit: u }))} />
             <button
               type="button"
               className={unilateral ? 'chip active' : 'chip'}
               aria-pressed={unilateral}
-              onClick={() => void changePrefs({ unilateral: !unilateral })}
+              onClick={() => run(() => changePrefs({ unilateral: !unilateral }))}
             >
               {unilateral && <CheckIcon size={16} />}
               Unilateral
@@ -165,8 +168,9 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
                       unilateral={unilateral || s.side !== 'both'}
                       submitLabel="Save"
                       onChange={(d) => setEditing({ id: s.id, draft: d })}
-                      onSubmit={() => void saveEdit()}
-                      onDelete={() => void remove()}
+                      busy={busy}
+                      onSubmit={() => run(saveEdit)}
+                      onDelete={() => run(remove)}
                       onCancel={() => setEditing(null)}
                     />
                   </li>
@@ -195,8 +199,9 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
               unit={unit}
               unilateral={unilateral}
               submitLabel={`Add set ${sets.length + 1}`}
+              busy={busy}
               onChange={setDraft}
-              onSubmit={() => void add()}
+              onSubmit={() => run(add)}
             />
           )}
         </div>

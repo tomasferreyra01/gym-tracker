@@ -4,6 +4,7 @@ import type { SetEntry } from '../../workout/domain/types';
 import { fmtSet } from '../format';
 import { SetForm, type SetDraft } from '../log/SetForm';
 import { useServices } from '../services';
+import { useAction } from '../shared/useAction';
 
 const PAGE = 20;
 const DAY_TITLE = { mon: 'Push', tue: 'Pull', wed: 'Squat', thu: 'Upper', fri: 'Hamstring' } as const;
@@ -16,16 +17,18 @@ function fmtLongDate(date: string): string {
 const toDraft = (s: SetEntry): SetDraft => ({ weight: s.weight, reps: s.reps, side: s.side, rir: s.rir, note: s.note ?? '' });
 
 /** Container: sessions newest first; tapping a set opens the same edit form used on the Log tab. */
-export function HistoryScreen() {
+export function HistoryScreen({ active, dataVersion }: { active: boolean; dataVersion: number }) {
   const { ports, workout } = useServices();
+  const { busy, run } = useAction();
   const [sessions, setSessions] = useState<SessionGroup[] | null>(null);
   const [shown, setShown] = useState(PAGE);
   const [editing, setEditing] = useState<{ set: SetEntry; draft: SetDraft } | null>(null);
 
   const load = useCallback(async () => setSessions(groupSessions(await ports.sets.listAll())), [ports]);
+  // Reloads when the tab is shown again (sets logged meanwhile) and when sync changed local data.
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (active) void load();
+  }, [load, active, dataVersion]);
 
   const save = async () => {
     if (!editing) return;
@@ -67,8 +70,9 @@ export function HistoryScreen() {
                           unilateral={s.side !== 'both'}
                           submitLabel="Save"
                           onChange={(d) => setEditing({ set: s, draft: d })}
-                          onSubmit={() => void save()}
-                          onDelete={() => void remove()}
+                          busy={busy}
+                          onSubmit={() => run(save)}
+                          onDelete={() => run(remove)}
                           onCancel={() => setEditing(null)}
                         />
                       </li>

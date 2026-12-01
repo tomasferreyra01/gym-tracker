@@ -132,6 +132,14 @@ export function SyncSettings() {
           <dt>Pending</dt>
           <dd>{status.pending}</dd>
         </div>
+        {status.ignoredRows > 0 && (
+          <div className="kv">
+            <dt>Ignored rows</dt>
+            <dd className="sync-error">
+              {status.ignoredRows} in the Sheet {status.ignoredRows === 1 ? 'is not a valid set' : 'are not valid sets'} (edited by hand?)
+            </dd>
+          </div>
+        )}
         {status.lastError && (
           <div className="kv">
             <dt>Last error</dt>

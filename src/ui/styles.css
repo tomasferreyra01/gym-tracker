@@ -93,7 +93,12 @@ main {
   max-width: 640px;
   margin: 0 auto;
 }
+[hidden] { display: none !important; }
 .pad { padding: 24px; }
+/* App-wide notice (storage problems, failed saves): above everything, below the status bar. */
+.banner { position: sticky; top: env(safe-area-inset-top); z-index: 8; display: flex; align-items: center; gap: 12px; margin: 8px var(--gap); padding: 12px var(--gap); border-radius: var(--r-group); background: var(--surface); color: var(--danger); font-size: var(--t-sub); overflow-wrap: anywhere; }
+.banner span { flex: 1; min-width: 0; }
+.banner button { flex: none; min-height: 44px; padding: 0 12px; border-radius: var(--r-control); background: var(--fill); color: var(--text); font-weight: 600; }
 .muted { color: var(--text-2); }
 .empty { color: var(--text-2); font-size: var(--t-sub); padding: 12px var(--gap); }
 

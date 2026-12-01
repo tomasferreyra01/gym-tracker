@@ -18,6 +18,8 @@ interface Props {
   unit: Unit;
   unilateral: boolean;
   submitLabel: string;
+  /** a save/delete is in flight: the actions are disabled so a second tap cannot repeat it */
+  busy?: boolean;
   onChange: (draft: SetDraft) => void;
   onSubmit: () => void;
   onDelete?: () => void;
@@ -31,7 +33,7 @@ const SIDES = [
 const RIRS = [{ value: -1, label: '–' }, ...[0, 1, 2, 3, 4].map((n) => ({ value: n, label: String(n) }))];
 
 /** Presentational form shared by "add set" and "edit set". */
-export function SetForm({ draft, unit, unilateral, submitLabel, onChange, onSubmit, onDelete, onCancel }: Props) {
+export function SetForm({ draft, unit, unilateral, submitLabel, busy = false, onChange, onSubmit, onDelete, onCancel }: Props) {
   const [more, setMore] = useState(draft.rir !== undefined || draft.note !== '');
   const patch = (p: Partial<SetDraft>) => onChange({ ...draft, ...p });
 
@@ -55,16 +57,16 @@ export function SetForm({ draft, unit, unilateral, submitLabel, onChange, onSubm
       )}
       <div className="form-actions">
         {onCancel && (
-          <button type="button" className="secondary" onClick={onCancel}>
+          <button type="button" className="secondary" disabled={busy} onClick={onCancel}>
             Cancel
           </button>
         )}
         {onDelete && (
-          <button type="button" className="danger" onClick={onDelete}>
+          <button type="button" className="danger" disabled={busy} onClick={onDelete}>
             Delete
           </button>
         )}
-        <button type="button" className="primary" onClick={onSubmit}>
+        <button type="button" className="primary" disabled={busy} onClick={onSubmit}>
           {submitLabel}
         </button>
       </div>
