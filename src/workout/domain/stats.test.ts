@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { epley1RM, isPR, setVolumeKg, weekStart, weeklyVolume } from './stats';
+import { epley1RM, prSetIds, setVolumeKg, weekStart, weeklyVolume } from './stats';
 import { makeSet } from './testUtils';
 
 describe('epley1RM', () => {
@@ -47,16 +47,40 @@ describe('weekStart / weeklyVolume', () => {
   });
 });
 
-describe('PR detection', () => {
-  const history = [
-    makeSet({ weight: 100, reps: 5, date: '2026-01-05' }),
-    makeSet({ weight: 100, reps: 5, date: '2026-01-12' }), // equal: not a PR
-    makeSet({ weight: 105, reps: 5, date: '2026-01-19' }), // PR
-    makeSet({ exercise: 'Prensa', weight: 200, reps: 8, date: '2026-01-19' }),
-  ];
-  it('isPR compares a candidate against history across units', () => {
-    expect(isPR({ exercise: 'Press plano', weight: 250, unit: 'lb', reps: 5 }, history)).toBe(true); // 113.4kg
-    expect(isPR({ exercise: 'Press plano', weight: 200, unit: 'lb', reps: 5 }, history)).toBe(false);
-    expect(isPR({ exercise: 'New', weight: 10, unit: 'kg', reps: 5 }, history)).toBe(true);
+describe('prSetIds', () => {
+  const ids = (sets: ReturnType<typeof makeSet>[]) => [...prSetIds(sets)].sort();
+  it('marks the sets that beat every earlier set of the exercise, across units', () => {
+    const sets = [
+      makeSet({ id: 'first', weight: 100, reps: 5, date: '2026-01-05' }),
+      makeSet({ id: 'equal', weight: 100, reps: 5, date: '2026-01-12' }),
+      makeSet({ id: 'better', weight: 105, reps: 5, date: '2026-01-19' }),
+      makeSet({ id: 'lb', weight: 250, unit: 'lb', reps: 5, date: '2026-01-26' }), // 113.4 kg
+      makeSet({ id: 'other', exercise: 'Prensa', weight: 200, reps: 8, date: '2026-01-19' }),
+      makeSet({ id: 'gone', weight: 300, reps: 5, date: '2026-01-27', deleted: true }),
+    ];
+    expect(ids(sets)).toEqual(['better', 'lb']);
+  });
+  it('never marks the first day of an exercise, even when its sets improve', () => {
+    const sets = [makeSet({ id: 'a', weight: 60, reps: 8, createdAt: 1 }), makeSet({ id: 'b', weight: 70, reps: 8, createdAt: 2 })];
+    expect(ids(sets)).toEqual([]);
+  });
+  it('marks each improvement within a later day, in the order the sets were logged', () => {
+    const sets = [
+      makeSet({ id: 'old', weight: 60, reps: 8, date: '2026-01-05' }),
+      makeSet({ id: 'a', weight: 62.5, reps: 8, date: '2026-01-12', createdAt: 10 }),
+      makeSet({ id: 'b', weight: 62.5, reps: 8, date: '2026-01-12', createdAt: 11 }),
+      makeSet({ id: 'c', weight: 65, reps: 8, date: '2026-01-12', createdAt: 12 }),
+    ];
+    expect(ids(sets)).toEqual(['a', 'c']);
+  });
+  it('compares bodyweight sets by reps and ignores sets too long to estimate a 1RM', () => {
+    const sets = [
+      makeSet({ id: 'bw1', weight: 0, reps: 8, date: '2026-01-05' }),
+      makeSet({ id: 'bw2', weight: 0, reps: 10, date: '2026-01-12' }),
+      makeSet({ id: 'w1', weight: 10, reps: 5, date: '2026-01-12' }), // first weighted set: nothing to beat
+      makeSet({ id: 'w2', weight: 10, reps: 30, date: '2026-01-19' }), // 30 reps: no estimate
+      makeSet({ id: 'w3', weight: 12.5, reps: 5, date: '2026-01-19' }),
+    ];
+    expect(ids(sets)).toEqual(['bw2', 'w3']);
   });
 });

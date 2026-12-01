@@ -59,16 +59,31 @@ export interface PersonalRecord {
   e1rmKg: number;
 }
 
-/** Would this candidate set beat the best e1RM among existing sets of the same exercise? */
-export function isPR(candidate: Pick<SetEntry, 'exercise' | 'weight' | 'unit' | 'reps'>, history: SetEntry[]): boolean {
-  const key = normalizeName(candidate.exercise);
-  const e1rm = setE1rmKg(candidate);
-  if (e1rm <= 0) return false;
-  let best = 0;
-  for (const s of live(history)) {
-    if (normalizeName(s.exercise) === key) best = Math.max(best, setE1rmKg(s));
+/**
+ * Ids of the sets that were a personal record when they were logged: a better estimated 1RM than
+ * every earlier set of the exercise or, for a set without weight, more reps than every earlier
+ * bodyweight set. The sets of an exercise's first day are never records: there was nothing to beat.
+ */
+export function prSetIds(sets: SetEntry[]): Set<string> {
+  const ordered = [...live(sets)].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt || a.setNumber - b.setNumber);
+  const tracks = new Map<string, { best: number; since: string }>();
+  const ids = new Set<string>();
+  for (const s of ordered) {
+    const weighted = s.weight > 0;
+    const score = weighted ? setE1rmKg(s) : s.reps;
+    if (score <= 0) continue;
+    const key = `${weighted ? 'w' : 'bw'}|${normalizeName(s.exercise)}`;
+    const track = tracks.get(key);
+    if (!track) {
+      tracks.set(key, { best: score, since: s.date });
+      continue;
+    }
+    if (score > track.best) {
+      if (track.since < s.date) ids.add(s.id);
+      track.best = score;
+    }
   }
-  return e1rm > best;
+  return ids;
 }
 
 export interface ExerciseSession {

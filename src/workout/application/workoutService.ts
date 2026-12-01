@@ -8,6 +8,7 @@ import {
 } from '../domain/templates';
 import type { DayKey, DayTemplate, ExercisePrefs, Side, SetEntry, Unit } from '../domain/types';
 import { bySetOrder } from '../domain/sets';
+import { prSetIds } from '../domain/stats';
 import { convertRounded, normalizeName } from '../domain/units';
 import type { Ports } from './ports';
 
@@ -106,6 +107,8 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
     // ---- sets ----
     previousSession,
     getDaySets: (date: string) => ports.sets.listByDate(date),
+    /** Ids of the sets that were a personal record when logged (see `prSetIds`). */
+    getRecordSetIds: async (): Promise<Set<string>> => prSetIds(await ports.sets.listAll()),
 
     logSet(input: LogSetInput): Promise<SetEntry> {
       const ts = now();
