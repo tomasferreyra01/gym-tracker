@@ -123,6 +123,28 @@ describe('schema upgrade and sync state', () => {
     await upgraded.sets.save(makeSet({ id: 'new' }));
     expect((await upgraded.outbox.listPending()).at(-1)).toEqual({ id: 'new', seq: 3 });
   });
+  it('upgrades a v3 database to v4 giving each session plan the day template it was made for', async () => {
+    const v3 = await openDB('upgrade-v3-test', 3, {
+      upgrade(db) {
+        db.createObjectStore('sets', { keyPath: 'id' }).createIndex('by-date', 'date');
+        for (const [name, keyPath] of [['outbox', 'id'], ['templates', 'dayKey'], ['prefs', 'key'], ['plans', 'date']]) {
+          db.createObjectStore(name, { keyPath });
+        }
+        db.createObjectStore('meta');
+      },
+    });
+    // 2026-01-05 is a Monday but Tuesday's template was logged; 2026-01-07 (Wednesday) has no sets.
+    await v3.put('sets', makeSet({ id: 'a', date: '2026-01-05', dayKey: 'tue' }));
+    await v3.put('plans', { date: '2026-01-05', added: ['Dips'], removed: ['Pull over'] });
+    await v3.put('plans', { date: '2026-01-07', added: ['Zancadas'], removed: [] });
+    v3.close();
+
+    const upgraded = createIdbPorts(await openGymDb('upgrade-v3-test'));
+    expect(await upgraded.plans.get('2026-01-05', 'tue')).toEqual({ date: '2026-01-05', dayKey: 'tue', added: ['Dips'], removed: ['Pull over'] });
+    expect(await upgraded.plans.get('2026-01-05', 'mon')).toBeUndefined();
+    expect(await upgraded.plans.get('2026-01-07', 'wed')).toEqual({ date: '2026-01-07', dayKey: 'wed', added: ['Zancadas'], removed: [] });
+    expect(await upgraded.sets.get('a')).toBeDefined();
+  });
   it('switchRemote replaces the sync state and queues every stored set in one step', async () => {
     await ports.sets.save(makeSet({ id: 'a' }));
     await ports.sets.save(makeSet({ id: 'b' }));
@@ -218,12 +240,42 @@ describe('workout service', () => {
     expect(await svc.previousSession('Press plano', '2026-01-05')).toBeUndefined();
 
     // first set of a new day mirrors set 1 of last session; then it follows the last set today
-    expect(await svc.suggestNext('2026-01-12', 'Press plano', 'both', 'kg')).toEqual({ weight: 80, reps: 8, rir: undefined });
+    expect(await svc.suggestNext('2026-01-12', 'Press plano', 'both', 'kg')).toEqual({ weight: 80, reps: 8 });
     await svc.logSet({ ...base, date: '2026-01-12', side: 'both', weight: 82.5, reps: 7 });
     expect(await svc.suggestNext('2026-01-12', 'Press plano', 'both', 'kg')).toMatchObject({ weight: 82.5, reps: 7 });
     // unit switch converts and rounds to the lb step
     expect((await svc.suggestNext('2026-01-12', 'Press plano', 'both', 'lb'))!.weight).toBe(180);
     expect(await svc.suggestNext('2026-01-12', 'Nunca', 'both', 'kg')).toBeUndefined();
+  });
+  it('prefills a unilateral set from the same set of the other side before looking at last week', async () => {
+    const uni = { ...base, exercise: 'Jalón unilateral' };
+    await svc.logSet({ ...uni, date: '2026-01-05', side: 'left', weight: 30, reps: 10, rir: 1 });
+    await svc.logSet({ ...uni, date: '2026-01-05', side: 'right', weight: 30, reps: 10 });
+    // New day: left starts from last week...
+    expect(await svc.suggestNext('2026-01-12', uni.exercise, 'left', 'kg')).toEqual({ weight: 30, reps: 10 });
+    await svc.logSet({ ...uni, date: '2026-01-12', side: 'left', weight: 35, reps: 8, rir: 2 });
+    // ...and right mirrors today's left set 1 (used to offer last week's 30 x 10), without its RIR.
+    expect(await svc.suggestNext('2026-01-12', uni.exercise, 'right', 'kg')).toEqual({ weight: 35, reps: 8 });
+    await svc.logSet({ ...uni, date: '2026-01-12', side: 'right', weight: 35, reps: 7 });
+    // No right set 2 yet: left set 2 follows left set 1.
+    expect(await svc.suggestNext('2026-01-12', uni.exercise, 'left', 'kg')).toEqual({ weight: 35, reps: 8 });
+    await svc.logSet({ ...uni, date: '2026-01-12', side: 'left', weight: 37.5, reps: 6 });
+    expect(await svc.suggestNext('2026-01-12', uni.exercise, 'right', 'kg')).toEqual({ weight: 37.5, reps: 6 });
+  });
+  it('keeps a light weight when the suggestion is converted to the other unit', async () => {
+    await svc.logSet({ ...base, exercise: 'Vuelos', side: 'both', weight: 1, reps: 15 });
+    expect((await svc.suggestNext('2026-01-12', 'Vuelos', 'both', 'lb'))!.weight).toBe(2); // was 0
+  });
+  it('renumbers a set moved to the other side after the sets already there', async () => {
+    const uni = { ...base, exercise: 'Jalón unilateral' };
+    await svc.logSet({ ...uni, side: 'left', weight: 30, reps: 10 });
+    const l2 = await svc.logSet({ ...uni, side: 'left', weight: 30, reps: 9 });
+    await svc.logSet({ ...uni, side: 'right', weight: 30, reps: 10 });
+    await svc.logSet({ ...uni, side: 'right', weight: 30, reps: 9 });
+    // Regression: left 2 edited to "right" kept number 2, duplicating right 2.
+    expect((await svc.updateSet(l2.id, { side: 'right' }))!.setNumber).toBe(3);
+    // An edit that keeps the side keeps the number.
+    expect((await svc.updateSet(l2.id, { reps: 8 }))!.setNumber).toBe(3);
   });
   it('remembers per-exercise prefs regardless of spelling', async () => {
     expect(await svc.getPrefs('Jalón uni')).toMatchObject({ unit: 'kg', unilateral: false });
@@ -233,11 +285,16 @@ describe('workout service', () => {
   it('builds a session with swaps and extras, and a catalog that includes logged names', async () => {
     const s0 = await svc.getSession('2026-01-05', 'mon');
     expect(s0.exercises).toHaveLength(8);
-    await svc.swapExercise('2026-01-05', 'Press plano', 'Press máquina');
-    await svc.addExtraExercise('2026-01-05', 'Dips');
+    await svc.swapExercise('2026-01-05', 'mon', 'Press plano', 'Press máquina');
+    await svc.addExtraExercise('2026-01-05', 'mon', 'Dips');
     const s1 = await svc.getSession('2026-01-05', 'mon');
     expect(s1.exercises).not.toContain('Press plano');
-    expect(s1.exercises.slice(-2)).toEqual(['Press máquina', 'Dips']);
+    expect(s1.exercises[0]).toBe('Press máquina'); // takes the place of the exercise it replaced
+    expect(s1.exercises.at(-1)).toBe('Dips');
+    // Regression: the plan was keyed by date only, so Monday's swap showed up on Tuesday's template.
+    const other = await svc.getSession('2026-01-05', 'tue');
+    expect(other.exercises).not.toContain('Press máquina');
+    expect(other.exercises).not.toContain('Dips');
     await svc.logSet({ ...base, exercise: 'Fondos raros', side: 'both', weight: 0, reps: 10 });
     expect(await svc.getCatalog()).toContain('Fondos raros');
     expect(await svc.canonicalName('press   PLANO')).toBe('Press plano');

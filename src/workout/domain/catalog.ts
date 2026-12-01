@@ -14,9 +14,20 @@ export function buildCatalog(templates: DayTemplate[], sets: SetEntry[]): string
   return [...seen.values()];
 }
 
+/** The catalog with the exercises that have sets first, most logged first; the rest keep their order. */
+export function rankCatalog(catalog: string[], sets: SetEntry[]): string[] {
+  const counts = new Map<string, number>();
+  for (const s of sets) if (!s.deleted) counts.set(normalizeName(s.exercise), (counts.get(normalizeName(s.exercise)) ?? 0) + 1);
+  const used = (name: string) => counts.get(normalizeName(name)) ?? 0;
+  return catalog
+    .map((name, i) => ({ name, i }))
+    .sort((a, b) => used(b.name) - used(a.name) || a.i - b.i)
+    .map((x) => x.name);
+}
+
 /**
  * Autocomplete: prefix matches first, then word-prefix, then substring; accent/case-insensitive.
- * Empty query returns the first `limit` names.
+ * Empty query returns the first `limit` names in catalog order.
  */
 export function searchCatalog(catalog: string[], query: string, limit = 8): string[] {
   const q = normalizeName(query);
@@ -37,4 +48,14 @@ export function searchCatalog(catalog: string[], query: string, limit = 8): stri
 export function findExisting(catalog: string[], name: string): string | undefined {
   const k = normalizeName(name);
   return catalog.find((c) => normalizeName(c) === k);
+}
+
+/**
+ * What pressing Return on typed text picks: the catalog entry with that name if there is one;
+ * otherwise the text itself where new names may be created, else the best match.
+ */
+export function resolveTyped(catalog: string[], typed: string, allowCreate: boolean): string | undefined {
+  const clean = typed.trim();
+  if (!clean) return undefined;
+  return findExisting(catalog, clean) ?? (allowCreate ? clean : searchCatalog(catalog, clean, 1)[0]);
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { clampReps, clampWeight } from '../../workout/domain/limits';
 import { weightStep } from '../../workout/domain/units';
 import type { Side, Unit } from '../../workout/domain/types';
 import { PlusIcon } from '../shared/icons';
@@ -21,6 +22,8 @@ interface Props {
   /** a save/delete is in flight: the actions are disabled so a second tap cannot repeat it */
   busy?: boolean;
   onChange: (draft: SetDraft) => void;
+  /** given when the unit belongs to this set (editing) rather than to the exercise: shows a kg/lb control */
+  onUnitChange?: (unit: Unit) => void;
   onSubmit: () => void;
   onDelete?: () => void;
   onCancel?: () => void;
@@ -30,24 +33,33 @@ const SIDES = [
   { value: 'left' as const, label: 'Left' },
   { value: 'right' as const, label: 'Right' },
 ];
+export const UNITS = [
+  { value: 'kg' as const, label: 'kg' },
+  { value: 'lb' as const, label: 'lb' },
+];
 const RIRS = [{ value: -1, label: '–' }, ...[0, 1, 2, 3, 4].map((n) => ({ value: n, label: String(n) }))];
 
 /** Presentational form shared by "add set" and "edit set". */
-export function SetForm({ draft, unit, unilateral, submitLabel, busy = false, onChange, onSubmit, onDelete, onCancel }: Props) {
+export function SetForm({ draft, unit, unilateral, submitLabel, busy = false, onChange, onUnitChange, onSubmit, onDelete, onCancel }: Props) {
   const [more, setMore] = useState(draft.rir !== undefined || draft.note !== '');
   const patch = (p: Partial<SetDraft>) => onChange({ ...draft, ...p });
 
   return (
     <div className="set-form">
-      {unilateral && <Segmented label="Side" options={SIDES} value={draft.side === 'both' ? undefined : draft.side} onChange={(side) => patch({ side })} />}
+      {(unilateral || onUnitChange) && (
+        <div className="form-toggles">
+          {unilateral && <Segmented label="Side" options={SIDES} value={draft.side === 'both' ? undefined : draft.side} onChange={(side) => patch({ side })} />}
+          {onUnitChange && <Segmented label="Unit" options={UNITS} value={unit} onChange={onUnitChange} />}
+        </div>
+      )}
       <div className="steppers">
-        <Stepper label="Weight" value={draft.weight} step={weightStep(unit)} unit={unit} onChange={(weight) => patch({ weight })} />
-        <Stepper label="Reps" value={draft.reps} step={1} onChange={(reps) => patch({ reps })} />
+        <Stepper label="Weight" value={draft.weight} step={weightStep(unit)} limit={clampWeight} unit={unit} onChange={(weight) => patch({ weight })} />
+        <Stepper label="Reps" value={draft.reps} step={1} limit={clampReps} integer onChange={(reps) => patch({ reps })} />
       </div>
       {more ? (
         <div className="more">
           <Segmented small label="RIR" options={RIRS} value={draft.rir ?? -1} onChange={(v) => patch({ rir: v < 0 ? undefined : v })} />
-          <input className="text-input" placeholder="Note" value={draft.note} onChange={(e) => patch({ note: e.target.value })} />
+          <input className="text-input" placeholder="Note" maxLength={500} value={draft.note} onChange={(e) => patch({ note: e.target.value })} />
         </div>
       ) : (
         <button type="button" className="ghost" onClick={() => setMore(true)}>

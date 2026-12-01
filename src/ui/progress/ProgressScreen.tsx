@@ -1,26 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import { exerciseRecords, exerciseSeries, exercisesByUsage, weeklyVolume } from '../../workout/domain/stats';
 import type { SetEntry, Unit } from '../../workout/domain/types';
-import { buildCatalog } from '../../workout/domain/catalog';
+import { buildCatalog, rankCatalog } from '../../workout/domain/catalog';
 import { kgToLb } from '../../workout/domain/units';
 import { fmtDate, fmtNum } from '../format';
 import { useServices } from '../services';
 import { ExercisePicker } from '../shared/ExercisePicker';
 import { ChevronDownIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
+import { UNITS } from '../log/SetForm';
 import { BarChart, LineChart } from './charts';
 
-const UNITS = [
-  { value: 'kg' as const, label: 'kg' },
-  { value: 'lb' as const, label: 'lb' },
-];
 const SCOPES = [
   { value: 'exercise' as const, label: 'This exercise' },
   { value: 'all' as const, label: 'All exercises' },
 ];
 
 /** Container: loads every set once, derives all series/records with the domain stats functions. */
-export default function ProgressScreen({ active, dataVersion }: { active: boolean; dataVersion: number }) {
+export function ProgressScreen({ active, dataVersion }: { active: boolean; dataVersion: number }) {
   const { ports } = useServices();
   const [sets, setSets] = useState<SetEntry[] | null>(null);
   const [catalog, setCatalog] = useState<string[]>([]);
@@ -36,7 +33,7 @@ export default function ProgressScreen({ active, dataVersion }: { active: boolea
     void Promise.all([ports.sets.listAll(), ports.templates.list()]).then(([all, templates]) => {
       if (!live) return;
       setSets(all);
-      setCatalog(buildCatalog(templates, all));
+      setCatalog(rankCatalog(buildCatalog(templates, all), all));
       setExercise((chosen) => chosen ?? exercisesByUsage(all)[0]);
     });
     return () => {
@@ -62,6 +59,9 @@ export default function ProgressScreen({ active, dataVersion }: { active: boolea
   }
 
   const u = unit;
+  const shown = (kg: number) => fmtNum(+conv(kg).toFixed(1));
+  // Bodyweight exercises (every set at weight 0) have no weight to chart: reps tell the story.
+  const weighted = series.some((s) => s.topWeightKg > 0);
   return (
     <div className="screen">
       <header className="screen-head">
@@ -75,7 +75,9 @@ export default function ProgressScreen({ active, dataVersion }: { active: boolea
         <Segmented small label="Unit" options={UNITS} value={unit} onChange={setUnit} />
       </div>
 
-      {(records?.bestE1rm || records?.heaviest) && (
+      {series.length === 0 && <p className="empty">No sets logged for {exercise} yet.</p>}
+
+      {records?.mostReps && (
         <section className="section">
           <h2 className="section-label">Records</h2>
           <div className="group stats">
@@ -83,11 +85,11 @@ export default function ProgressScreen({ active, dataVersion }: { active: boolea
               <div className="stat">
                 <span className="stat-label">Best est. 1RM</span>
                 <span className="stat-value">
-                  {fmtNum(+conv(records.bestE1rm.e1rmKg).toFixed(1))}
+                  {shown(records.bestE1rm.e1rmKg)}
                   <small>{u}</small>
                 </span>
                 <span className="stat-meta">
-                  {fmtNum(+conv(records.bestE1rm.weightKg).toFixed(1))} × {records.bestE1rm.reps} · {fmtDate(records.bestE1rm.date)}
+                  {shown(records.bestE1rm.weightKg)} × {records.bestE1rm.reps} · {fmtDate(records.bestE1rm.date)}
                 </span>
               </div>
             )}
@@ -95,7 +97,7 @@ export default function ProgressScreen({ active, dataVersion }: { active: boolea
               <div className="stat">
                 <span className="stat-label">Heaviest</span>
                 <span className="stat-value">
-                  {fmtNum(+conv(records.heaviest.weightKg).toFixed(1))}
+                  {shown(records.heaviest.weightKg)}
                   <small>{u}</small>
                 </span>
                 <span className="stat-meta">
@@ -103,38 +105,67 @@ export default function ProgressScreen({ active, dataVersion }: { active: boolea
                 </span>
               </div>
             )}
+            {/* Fills the second cell when a 1RM cannot be estimated, and is the only record without weight. */}
+            {!(records.bestE1rm && records.heaviest) && (
+              <div className="stat">
+                <span className="stat-label">Most reps</span>
+                <span className="stat-value">{records.mostReps.reps}</span>
+                <span className="stat-meta">
+                  {records.mostReps.weightKg > 0 ? `${shown(records.mostReps.weightKg)}${u} · ` : ''}
+                  {fmtDate(records.mostReps.date)}
+                </span>
+              </div>
+            )}
           </div>
         </section>
       )}
 
-      <section className="section">
-        <h2 className="section-label">Strength over time</h2>
-        <div className="group chart-group">
-          <div className="legend">
-            <span className="legend-item s1">Top weight</span>
-            <span className="legend-item s2">Est. 1RM</span>
-            <span className="legend-unit">{u}</span>
+      {series.length > 0 && weighted && (
+        <section className="section">
+          <h2 className="section-label">Strength over time</h2>
+          <div className="group chart-group">
+            <div className="legend">
+              <span className="legend-item s1">Top weight</span>
+              <span className="legend-item s2">Est. 1RM</span>
+              <span className="legend-unit">{u}</span>
+            </div>
+            <LineChart
+              ariaLabel={`Top weight and estimated 1RM per session for ${exercise}`}
+              labels={series.map((s) => fmtDate(s.date))}
+              series={[
+                { name: 'e1RM', className: 'series-2', values: series.map((s) => (s.e1rmKg === null ? null : conv(s.e1rmKg))) },
+                { name: 'Top weight', className: 'series-1', values: series.map((s) => conv(s.topWeightKg)) },
+              ]}
+            />
           </div>
-          <LineChart
-            ariaLabel={`Top weight and estimated 1RM per session for ${exercise}`}
-            labels={series.map((s) => fmtDate(s.date))}
-            series={[
-              { name: 'Top weight', className: 'series-1', values: series.map((s) => conv(s.topWeightKg)) },
-              { name: 'e1RM', className: 'series-2', values: series.map((s) => conv(s.e1rmKg)) },
-            ]}
-          />
-        </div>
-      </section>
+        </section>
+      )}
+
+      {series.length > 0 && !weighted && (
+        <section className="section">
+          <h2 className="section-label">Reps over time</h2>
+          <div className="group chart-group">
+            <div className="legend">
+              <span className="legend-item s1">Most reps in a set</span>
+            </div>
+            <LineChart
+              ariaLabel={`Most reps in a set per session for ${exercise}`}
+              labels={series.map((s) => fmtDate(s.date))}
+              series={[{ name: 'Reps', className: 'series-1', values: series.map((s) => s.topReps) }]}
+            />
+          </div>
+        </section>
+      )}
 
       {records && records.repsAtWeight.length > 0 && (
         <section className="section">
           <h2 className="section-label">Most reps at a weight</h2>
           <dl className="group kv-list">
             {records.repsAtWeight.slice(0, 6).map((r) => (
-              <div className="kv" key={r.weightKg}>
+              <div className="kv" key={`${r.unit}${r.weight}`}>
                 <dt>
-                  {fmtNum(+conv(r.weightKg).toFixed(1))}
-                  {u} × {r.reps}
+                  {fmtNum(r.weight)}
+                  {r.unit} × {r.reps}
                 </dt>
                 <dd>{fmtDate(r.date)}</dd>
               </div>
@@ -143,25 +174,28 @@ export default function ProgressScreen({ active, dataVersion }: { active: boolea
         </section>
       )}
 
-      <section className="section">
-        <h2 className="section-label">Weekly volume</h2>
-        <Segmented small label="Volume scope" options={SCOPES} value={scope} onChange={setScope} />
-        <div className="group chart-group">
-          {volume.length ? (
-            <BarChart ariaLabel="Weekly training volume" labels={volume.map((v) => fmtDate(v.weekStart))} values={volume.map((v) => conv(v.volumeKg))} />
-          ) : (
-            <p className="empty">No volume yet.</p>
-          )}
-        </div>
-        <p className="section-note">
-          {u} × reps · last {volume.length} weeks · weeks start on Monday
-        </p>
-      </section>
+      {(series.length > 0 || scope === 'all') && (
+        <section className="section">
+          <h2 className="section-label">Weekly volume</h2>
+          <Segmented small label="Volume scope" options={SCOPES} value={scope} onChange={setScope} />
+          <div className="group chart-group">
+            {volume.some((v) => v.volumeKg > 0) ? (
+              <BarChart ariaLabel="Weekly training volume" labels={volume.map((v) => fmtDate(v.weekStart))} values={volume.map((v) => conv(v.volumeKg))} />
+            ) : (
+              <p className="empty">No weighted volume yet.</p>
+            )}
+          </div>
+          <p className="section-note">
+            {u} × reps · last {volume.length} weeks · weeks start on Monday
+          </p>
+        </section>
+      )}
 
       {picking && (
         <ExercisePicker
           title="Exercise"
           catalog={catalog}
+          allowCreate={false}
           onPick={(name) => {
             setExercise(name);
             setPicking(false);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { dayKeyFor, fromLocalDate } from '../../workout/domain/dates';
 import { DAY_KEYS, type DayKey, type SetEntry } from '../../workout/domain/types';
 import { normalizeName } from '../../workout/domain/units';
+import { sentenceCase } from '../format';
 import { useServices } from '../services';
 import { useToday } from '../useToday';
 import { ExercisePicker } from '../shared/ExercisePicker';
@@ -16,8 +17,7 @@ function fmtToday(date: string): string {
   return fromLocalDate(date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 }
 
-/** Template titles are stored upper-case ("PUSH"); a large title reads calmer in sentence case. */
-const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+const same = (a: string | null, b: string) => a !== null && normalizeName(a) === normalizeName(b);
 
 type PickerMode = { kind: 'extra' } | { kind: 'swap'; from: string } | null;
 
@@ -38,6 +38,8 @@ export function LogScreen({ active, dataVersion }: Props) {
   const [exercises, setExercises] = useState<string[]>([]);
   const [daySets, setDaySets] = useState<SetEntry[]>([]);
   const [open, setOpen] = useState<string | null>(null);
+  /** exercise just added or swapped in: scrolled into view once it is rendered */
+  const [reveal, setReveal] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerMode>(null);
   const [catalog, setCatalog] = useState<string[]>([]);
 
@@ -77,10 +79,12 @@ export function LogScreen({ active, dataVersion }: Props) {
     setPicker(null);
     if (!mode) return;
     const name = await workout.canonicalName(raw);
-    if (mode.kind === 'swap') await workout.swapExercise(date, mode.from, name);
-    else await workout.addExtraExercise(date, name);
-    setOpen(name);
+    if (mode.kind === 'swap') await workout.swapExercise(date, dayKey, mode.from, name);
+    else await workout.addExtraExercise(date, dayKey, name);
     await reload();
+    // The list may spell it differently (an exercise already shown, typed without its accent).
+    setOpen(name);
+    setReveal(name);
   };
 
   return (
@@ -97,6 +101,7 @@ export function LogScreen({ active, dataVersion }: Props) {
           onChange={(k) => {
             setChoice({ date, dayKey: k });
             setOpen(null);
+            setReveal(null);
           }}
         />
       </div>
@@ -110,8 +115,12 @@ export function LogScreen({ active, dataVersion }: Props) {
             dayKey={dayKey}
             exercise={name}
             sets={daySets.filter((s) => normalizeName(s.exercise) === normalizeName(name))}
-            expanded={open === name}
-            onToggle={() => setOpen(open === name ? null : name)}
+            expanded={same(open, name)}
+            reveal={same(reveal, name)}
+            onToggle={() => {
+              setReveal(null);
+              setOpen(same(open, name) ? null : name);
+            }}
             onSwap={() => void openPicker({ kind: 'swap', from: name })}
             onChanged={() => void reload()}
           />

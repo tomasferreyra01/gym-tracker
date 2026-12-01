@@ -6,26 +6,27 @@ interface Props {
   label: string;
   value: number;
   step: number;
-  min?: number;
+  /** brings any number into the allowed range (see domain/limits) */
+  limit: (value: number) => number;
+  /** whole numbers only: the keyboard has no decimal key */
+  integer?: boolean;
   unit?: string;
   onChange: (value: number) => void;
 }
 
-const clamp = (v: number, min: number) => Math.max(min, Math.round(v * 1000) / 1000);
-
 /** Round −/+ buttons around a large value; tapping the value switches to a numeric-keyboard text input. */
-export function Stepper({ label, value, step, min = 0, unit, onChange }: Props) {
+export function Stepper({ label, value, step, limit, integer = false, unit, onChange }: Props) {
   const [text, setText] = useState<string | null>(null);
 
   const commit = () => {
     const n = text === null ? undefined : parseNum(text);
-    if (n !== undefined) onChange(clamp(n, min));
+    if (n !== undefined) onChange(limit(n));
     setText(null);
   };
 
   return (
     <div className="stepper" role="group" aria-label={label}>
-      <button type="button" className="step-btn" aria-label={`${label} minus`} onClick={() => onChange(clamp(value - step, min))}>
+      <button type="button" className="step-btn" aria-label={`${label} minus`} disabled={limit(value - step) === value} onClick={() => onChange(limit(value - step))}>
         <MinusIcon />
       </button>
       {text === null ? (
@@ -37,7 +38,7 @@ export function Stepper({ label, value, step, min = 0, unit, onChange }: Props) 
         <input
           className="step-input"
           autoFocus
-          inputMode="decimal"
+          inputMode={integer ? 'numeric' : 'decimal'}
           aria-label={label}
           value={text}
           onFocus={(e) => e.target.select()}
@@ -46,7 +47,7 @@ export function Stepper({ label, value, step, min = 0, unit, onChange }: Props) 
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
       )}
-      <button type="button" className="step-btn" aria-label={`${label} plus`} onClick={() => onChange(clamp(value + step, min))}>
+      <button type="button" className="step-btn" aria-label={`${label} plus`} disabled={limit(value + step) === value} onClick={() => onChange(limit(value + step))}>
         <PlusIcon />
       </button>
     </div>

@@ -146,7 +146,13 @@ button.row:active { background: var(--fill); }
 .chip.active { background: var(--seg-on); color: var(--text); font-weight: 600; }
 .text-input { width: 100%; min-height: 44px; padding: 0 12px; border-radius: var(--r-control); border: 0; background: var(--fill); }
 
+/* Last-resort error screen */
+.crash { display: flex; flex-direction: column; gap: 12px; padding: 48px 24px; max-width: 480px; margin: 0 auto; }
+.crash .primary { flex: none; margin-top: 12px; }
+.crash-detail { font-size: var(--t-label); color: var(--text-3); overflow-wrap: anywhere; }
+
 /* Log: exercise list */
+.exercise { scroll-margin: 72px 0 96px; } /* clear of the sticky bar and the tab bar when revealed */
 .exercise-name { flex: 1; font-weight: 500; }
 .exercise.open .exercise-name { font-weight: 600; }
 .exercise-summary { color: var(--text-2); font-size: var(--t-sub); max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -170,6 +176,8 @@ button.row:active { background: var(--fill); }
 
 /* Set form: the numbers are the hero. */
 .set-form { display: flex; flex-direction: column; gap: 12px; }
+.form-toggles { display: flex; gap: 8px; }
+.form-toggles .segmented { flex: 1; }
 .steppers { display: flex; flex-direction: column; gap: 6px; }
 .stepper { display: flex; align-items: center; gap: 12px; min-height: 72px; }
 .step-btn { flex: none; width: 56px; height: 56px; border-radius: 50%; background: var(--fill); display: grid; place-items: center; }
@@ -182,8 +190,10 @@ button.row:active { background: var(--fill); }
 .more { display: flex; flex-direction: column; gap: 8px; }
 
 /* Bottom sheet */
-.sheet-backdrop { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: flex-end; z-index: 20; }
-.sheet { width: 100%; max-width: 640px; margin: 0 auto; max-height: 85dvh; overflow: auto; background: var(--surface-raised); border-radius: var(--r-group) var(--r-group) 0 0; padding: 8px var(--gap) calc(var(--gap) + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
+.sheet-open, .sheet-open body { overflow: hidden; } /* the page behind a sheet does not scroll */
+/* Top and height follow the visible viewport (set from Sheet.tsx) so the keyboard never covers the sheet. */
+.sheet-backdrop { position: fixed; left: 0; right: 0; top: 0; height: 100dvh; background: var(--scrim); display: flex; align-items: flex-end; z-index: 20; }
+.sheet { width: 100%; max-width: 640px; margin: 0 auto; max-height: 85%; overflow: auto; overscroll-behavior: contain; background: var(--surface-raised); border-radius: var(--r-group) var(--r-group) 0 0; padding: 8px var(--gap) calc(var(--gap) + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
 .sheet::before { content: ''; flex: none; align-self: center; width: 36px; height: 5px; border-radius: 3px; background: var(--fill-strong); }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .sheet-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -193,6 +203,7 @@ button.row:active { background: var(--fill); }
 .pick-list button { width: 100%; min-height: 48px; padding: 8px 0; text-align: left; }
 .pick-list button:active { opacity: 0.5; }
 .pick-list .create { font-weight: 600; }
+.pick-list .empty { padding: 12px 0; }
 
 /* Tab bar */
 .tab-bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--material); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-top: var(--hair) solid var(--hairline); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); z-index: 10; }

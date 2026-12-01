@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LogScreen } from './log/LogScreen';
+import { ProgressScreen } from './progress/ProgressScreen';
 import { notices, useNotice } from './notices';
 import { attachSyncTriggers, createServices, ServicesContext, useSyncStatus, type Services } from './services';
 import { SettingsScreen } from './settings/SettingsScreen';
@@ -7,7 +8,6 @@ import { HistoryScreen } from './history/HistoryScreen';
 import { SyncIndicator } from './shared/SyncIndicator';
 import { TabBar, type Tab } from './TabBar';
 
-const ProgressScreen = lazy(() => import('./progress/ProgressScreen'));
 
 export function App() {
   const [services, setServices] = useState<Services | null>(null);
@@ -111,9 +111,7 @@ function Shell({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
         )}
         {visited.has('progress') && (
           <div {...pane('progress')}>
-            <Suspense fallback={<p className="muted pad">Loading…</p>}>
-              <ProgressScreen {...data('progress')} />
-            </Suspense>
+            <ProgressScreen {...data('progress')} />
           </div>
         )}
         {visited.has('settings') && (

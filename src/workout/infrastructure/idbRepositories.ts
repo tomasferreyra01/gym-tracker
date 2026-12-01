@@ -12,9 +12,8 @@ import type {
 import { DEFAULT_TEMPLATES } from '../domain/defaults';
 import { DAY_KEYS, type SetEntry } from '../domain/types';
 import { normalizeName } from '../domain/units';
-import { META_OUTBOX_SEQ, META_SYNC, type Db, type DbSource } from './db';
-
-const byOrder = (a: SetEntry, b: SetEntry) => a.setNumber - b.setNumber || a.createdAt - b.createdAt;
+import { bySetOrder } from '../domain/sets';
+import { META_OUTBOX_SEQ, META_SYNC, planId, type Db, type DbSource } from './db';
 
 /** Transaction for anything that changes sets: the set, its outbox entry and the outbox counter commit together. */
 const writeTx = (db: Db) => db.transaction(['sets', 'outbox', 'meta'], 'readwrite');
@@ -26,6 +25,15 @@ async function enqueue(tx: WriteTx, ids: string[]): Promise<void> {
   let seq = ((await meta.get(META_OUTBOX_SEQ)) as number | undefined) ?? 0;
   for (const id of ids) await tx.objectStore('outbox').put({ id, seq: ++seq });
   await meta.put(seq, META_OUTBOX_SEQ);
+}
+
+/** Number for a set joining the live sets of its date, exercise and side (`set` itself is not counted). */
+async function nextSetNumber(tx: WriteTx, set: Pick<SetEntry, 'id' | 'date' | 'exercise' | 'side'>): Promise<number> {
+  const key = normalizeName(set.exercise);
+  const last = (await tx.objectStore('sets').index('by-date').getAll(set.date))
+    .filter((s) => !s.deleted && s.id !== set.id && s.side === set.side && normalizeName(s.exercise) === key)
+    .reduce((max, s) => Math.max(max, s.setNumber), 0);
+  return last + 1;
 }
 
 /** Always moves forward, even when this device's clock is behind whoever wrote `previous`. */
@@ -41,13 +49,8 @@ export function createSetRepository(open: DbSource): SetRepository {
     },
     async append(draft) {
       const tx = writeTx(await open());
-      const sets = tx.objectStore('sets');
-      const key = normalizeName(draft.exercise);
-      const last = (await sets.index('by-date').getAll(draft.date))
-        .filter((s) => !s.deleted && s.side === draft.side && normalizeName(s.exercise) === key)
-        .reduce((max, s) => Math.max(max, s.setNumber), 0);
-      const set: SetEntry = { ...draft, setNumber: last + 1 };
-      await sets.put(set);
+      const set: SetEntry = { ...draft, setNumber: await nextSetNumber(tx, draft) };
+      await tx.objectStore('sets').put(set);
       await enqueue(tx, [set.id]);
       await tx.done;
       return set;
@@ -60,6 +63,8 @@ export function createSetRepository(open: DbSource): SetRepository {
         return undefined;
       }
       const next: SetEntry = { ...change(cur), id, updatedAt: stampAfter(cur.updatedAt, now) };
+      // Moved to the other side: its old number may already be taken there.
+      if (next.side !== cur.side) next.setNumber = await nextSetNumber(tx, next);
       await tx.objectStore('sets').put(next);
       await enqueue(tx, [id]);
       await tx.done;
@@ -81,7 +86,7 @@ export function createSetRepository(open: DbSource): SetRepository {
     get: async (id) => (await open()).get('sets', id),
     async listByDate(date) {
       const rows = await (await open()).getAllFromIndex('sets', 'by-date', date);
-      return rows.filter((s) => !s.deleted).sort(byOrder);
+      return rows.filter((s) => !s.deleted).sort(bySetOrder);
     },
     async listAll(includeDeleted = false) {
       const rows = await (await open()).getAll('sets');
@@ -158,9 +163,14 @@ export function createPrefsRepository(open: DbSource): PrefsRepository {
 
 export function createPlanRepository(open: DbSource): SessionPlanRepository {
   return {
-    get: async (date) => (await open()).get('plans', date),
+    async get(date, dayKey) {
+      const stored = await (await open()).get('plans', planId(date, dayKey));
+      if (!stored) return undefined;
+      const { id: _id, ...plan } = stored;
+      return plan;
+    },
     async save(p) {
-      await (await open()).put('plans', p);
+      await (await open()).put('plans', { ...p, id: planId(p.date, p.dayKey) });
     },
   };
 }

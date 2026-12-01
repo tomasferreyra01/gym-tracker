@@ -15,8 +15,16 @@ export function fmtDate(date: string): string {
   return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-/** Parse user-typed numeric text (accepts comma decimals). Returns undefined if not a number. */
+/** Template titles are stored upper-case ("PUSH"); headings read calmer in sentence case. */
+export const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+
+const PLAIN_NUMBER = /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/;
+
+/**
+ * Parse user-typed numeric text: digits with an optional decimal point or comma. Anything else
+ * `Number()` would take ("1e9", "0x10", "Infinity", a sign) is not a number here.
+ */
 export function parseNum(text: string): number | undefined {
-  const n = Number(text.replace(',', '.').trim());
-  return text.trim() !== '' && Number.isFinite(n) ? n : undefined;
+  const clean = text.trim();
+  return PLAIN_NUMBER.test(clean) ? Number(clean.replace(',', '.')) : undefined;
 }

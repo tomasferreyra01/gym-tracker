@@ -5,6 +5,8 @@ import { useServices } from '../services';
 import { ExercisePicker } from '../shared/ExercisePicker';
 import { ArrowDownIcon, ArrowUpIcon, CloseIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
+import { useConfirm } from '../shared/useConfirm';
+import { notices } from '../notices';
 
 const DAY_OPTIONS = DAY_KEYS.map((k) => ({ value: k, label: k[0].toUpperCase() + k.slice(1) }));
 
@@ -29,12 +31,28 @@ export function TemplateEditor() {
     [workout],
   );
 
+  // `reset` already stores the defaults: only the list on screen needs replacing.
+  const reset = useConfirm(() => {
+    workout
+      .resetTemplate(day)
+      .then((fresh) => setTemplates((all) => all.map((t) => (t.dayKey === fresh.dayKey ? fresh : t))))
+      .catch(notices.reportError);
+  });
+
   if (!current) return null;
 
   return (
     <section className="section">
       <h2 className="section-label">Day templates</h2>
-      <Segmented label="Day" options={DAY_OPTIONS} value={day} onChange={setDay} />
+      <Segmented
+        label="Day"
+        options={DAY_OPTIONS}
+        value={day}
+        onChange={(d) => {
+          reset.cancel();
+          setDay(d);
+        }}
+      />
       <ol className="group template-list">
         {current.exercises.map((name, i) => (
           <li key={name}>
@@ -59,8 +77,8 @@ export function TemplateEditor() {
         ))}
       </ol>
       <div className="form-actions">
-        <button type="button" className="secondary" onClick={() => void workout.resetTemplate(day).then((t) => update(t))}>
-          Reset day
+        <button type="button" className={reset.armed ? 'danger' : 'secondary'} aria-live="polite" onClick={reset.trigger}>
+          {reset.armed ? 'Tap again to reset' : 'Reset day'}
         </button>
         <button type="button" className="primary" onClick={() => void workout.getCatalog().then(setCatalog)}>
           Add exercise

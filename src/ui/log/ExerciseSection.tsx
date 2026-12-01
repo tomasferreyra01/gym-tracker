@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { WorkoutService } from '../../workout/application/workoutService';
+import { nextSetLabel } from '../../workout/domain/sets';
 import type { DayKey, ExercisePrefs, SetEntry, Side, Unit } from '../../workout/domain/types';
-import { convertWeight, roundToStep, weightStep } from '../../workout/domain/units';
-import { fmtDate, fmtSet } from '../format';
+import { convertRounded } from '../../workout/domain/units';
+import { fmtDate, fmtNum, fmtSet } from '../format';
 import { CheckIcon, ChevronRightIcon, SwapIcon } from '../shared/icons';
 import { Segmented } from '../shared/Segmented';
 import { useAction } from '../shared/useAction';
-import { SetForm, type SetDraft } from './SetForm';
+import { SetForm, UNITS, type SetDraft } from './SetForm';
+import { SetList } from './SetList';
 
 interface Props {
   service: WorkoutService;
@@ -15,28 +17,38 @@ interface Props {
   exercise: string;
   sets: SetEntry[];
   expanded: boolean;
+  /** scroll this exercise into view when it opens (it was just added or swapped in) */
+  reveal?: boolean;
   onToggle: () => void;
   onSwap: () => void;
   onChanged: () => void;
 }
 
-const UNITS = [
-  { value: 'kg' as const, label: 'kg' },
-  { value: 'lb' as const, label: 'lb' },
-];
-
 const FALLBACK: SetDraft = { weight: 0, reps: 10, side: 'both', note: '' };
 
-/** Container for one exercise: owns prefs, previous-session reference and the add/edit drafts. */
-export function ExerciseSection({ service, date, dayKey, exercise, sets, expanded, onToggle, onSwap, onChanged }: Props) {
+/** The side with fewer sets goes next, left first. */
+function nextSide(sets: SetEntry[], unilateral: boolean): Side {
+  if (!unilateral) return 'both';
+  const count = (side: Side) => sets.filter((s) => s.side === side).length;
+  return count('left') <= count('right') ? 'left' : 'right';
+}
+
+/** Container for one exercise: owns prefs, previous-session reference and the add draft. */
+export function ExerciseSection({ service, date, dayKey, exercise, sets, expanded, reveal = false, onToggle, onSwap, onChanged }: Props) {
   const [prefs, setPrefs] = useState<ExercisePrefs | null>(null);
   const [prev, setPrev] = useState<{ date: string; sets: SetEntry[] } | undefined>();
   const [draft, setDraft] = useState<SetDraft>(FALLBACK);
-  const [editing, setEditing] = useState<{ id: string; draft: SetDraft } | null>(null);
+  const [editing, setEditing] = useState(false);
   const { busy, run } = useAction();
+  const root = useRef<HTMLElement>(null);
+  /** The user changed the numbers of the next set: nothing but logging it may replace them. */
+  const adjusted = useRef(false);
 
   const unit: Unit = prefs?.unit ?? 'kg';
   const unilateral = prefs?.unilateral ?? false;
+  const loaded = prefs !== null;
+  const unitNow = useRef(unit);
+  unitNow.current = unit;
 
   useEffect(() => {
     if (!expanded) return;
@@ -51,71 +63,58 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
     };
   }, [expanded, service, exercise, date]);
 
-  const nextSide = useCallback((): Side => {
-    if (!unilateral) return 'both';
-    const l = sets.filter((s) => s.side === 'left').length;
-    const r = sets.filter((s) => s.side === 'right').length;
-    return l <= r ? 'left' : 'right';
-  }, [sets, unilateral]);
+  useEffect(() => {
+    if (expanded && reveal) root.current?.scrollIntoView({ block: 'nearest' });
+  }, [expanded, reveal]);
 
-  // Prefill the add form from the last set today, else last session, whenever the set count or side changes.
-  const sideNow = nextSide();
+  // Prefill the next set when the exercise opens, a set is logged or removed, or the side to log
+  // changes. Switching unit or unilateral is not a reason to throw away numbers already adjusted:
+  // the unit is read when the suggestion is made, and adjusted numbers only follow the side.
+  const sideNow = nextSide(sets, unilateral);
   const setCount = sets.length;
   useEffect(() => {
-    if (!expanded || !prefs) return;
+    if (!expanded || !loaded) return;
+    if (adjusted.current) {
+      setDraft((d) => ({ ...d, side: sideNow }));
+      return;
+    }
     let live = true;
-    void service.suggestNext(date, exercise, sideNow, prefs.unit).then((sug) => {
-      if (!live) return;
-      setDraft({ ...FALLBACK, ...(sug ? { weight: sug.weight, reps: sug.reps, rir: sug.rir } : {}), side: sideNow });
+    void service.suggestNext(date, exercise, sideNow, unitNow.current).then((sug) => {
+      if (live && !adjusted.current) setDraft({ ...FALLBACK, ...sug, side: sideNow });
     });
     return () => {
       live = false;
     };
-  }, [expanded, prefs, service, date, exercise, sideNow, setCount]);
+  }, [expanded, loaded, service, date, exercise, sideNow, setCount]);
 
   const changePrefs = async (patch: Partial<Pick<ExercisePrefs, 'unit' | 'unilateral'>>) => {
     const saved = await service.savePrefs(exercise, patch);
     setPrefs(saved);
-    if (patch.unit && patch.unit !== unit) {
-      setDraft((d) => ({ ...d, weight: roundToStep(convertWeight(d.weight, unit, patch.unit!), weightStep(patch.unit!)) }));
-    }
+    if (patch.unit && patch.unit !== unit) setDraft((d) => ({ ...d, weight: convertRounded(d.weight, unit, patch.unit!) }));
   };
 
+  const addSide: Side = !unilateral ? 'both' : draft.side === 'both' ? sideNow : draft.side;
+
   const add = async () => {
-    const side = unilateral ? (draft.side === 'both' ? nextSide() : draft.side) : 'both';
     await service.logSet({
       date,
       dayKey,
       exercise,
-      side,
+      side: addSide,
       weight: draft.weight,
       unit,
       reps: draft.reps,
       rir: draft.rir,
       note: draft.note.trim() || undefined,
     });
+    adjusted.current = false; // the next set starts from a fresh suggestion
     onChanged();
   };
 
-  const saveEdit = async () => {
-    if (!editing) return;
-    const d = editing.draft;
-    await service.updateSet(editing.id, { weight: d.weight, reps: d.reps, side: d.side, rir: d.rir, note: d.note.trim() });
-    setEditing(null);
-    onChanged();
-  };
-
-  const remove = async () => {
-    if (!editing) return;
-    await service.deleteSet(editing.id);
-    setEditing(null);
-    onChanged();
-  };
-
-  const summary = sets.map((s) => `${s.weight}×${s.reps}`).join(' · ');
+  const summary = sets.map((s) => `${fmtNum(s.weight)}×${s.reps}`).join(' · ');
 
   return (
-    <section className={expanded ? 'exercise open' : 'exercise'}>
+    <section ref={root} className={expanded ? 'exercise open' : 'exercise'}>
       <button type="button" className="row exercise-head" aria-expanded={expanded} onClick={onToggle}>
         <span className="exercise-name">{exercise}</span>
         {sets.length > 0 && (
@@ -157,50 +156,19 @@ export function ExerciseSection({ service, date, dayKey, exercise, sets, expande
             )}
           </p>
 
-          {sets.length > 0 && (
-            <ol className="set-list">
-              {sets.map((s) =>
-                editing?.id === s.id ? (
-                  <li key={s.id} className="editing">
-                    <SetForm
-                      draft={editing.draft}
-                      unit={s.unit}
-                      unilateral={unilateral || s.side !== 'both'}
-                      submitLabel="Save"
-                      onChange={(d) => setEditing({ id: s.id, draft: d })}
-                      busy={busy}
-                      onSubmit={() => run(saveEdit)}
-                      onDelete={() => run(remove)}
-                      onCancel={() => setEditing(null)}
-                    />
-                  </li>
-                ) : (
-                  <li key={s.id}>
-                    <button
-                      type="button"
-                      className="set-row"
-                      onClick={() => setEditing({ id: s.id, draft: { weight: s.weight, reps: s.reps, side: s.side, rir: s.rir, note: s.note ?? '' } })}
-                    >
-                      <span className="set-no">{s.side === 'both' ? s.setNumber : `${s.side === 'left' ? 'L' : 'R'}${s.setNumber}`}</span>
-                      <span className="set-main">{fmtSet({ ...s, side: 'both' })}</span>
-                      <span className="set-meta">
-                        {s.rir !== undefined ? `RIR ${s.rir}` : ''} {s.note ?? ''}
-                      </span>
-                    </button>
-                  </li>
-                ),
-              )}
-            </ol>
-          )}
+          <SetList sets={sets} unilateral={unilateral} onChanged={onChanged} onEditing={setEditing} />
 
           {!editing && (
             <SetForm
               draft={draft}
               unit={unit}
               unilateral={unilateral}
-              submitLabel={`Add set ${sets.length + 1}`}
+              submitLabel={`Add set ${nextSetLabel(sets, addSide)}`}
               busy={busy}
-              onChange={setDraft}
+              onChange={(d) => {
+                adjusted.current = true;
+                setDraft(d);
+              }}
               onSubmit={() => run(add)}
             />
           )}

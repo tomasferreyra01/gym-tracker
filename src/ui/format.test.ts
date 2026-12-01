@@ -16,5 +16,10 @@ describe('format helpers', () => {
     expect(parseNum(' 7 ')).toBe(7);
     expect(parseNum('')).toBeUndefined();
     expect(parseNum('abc')).toBeUndefined();
+    expect(parseNum('.5')).toBe(0.5);
+    expect(parseNum('80.')).toBe(80);
+  });
+  it('refuses exponents, hex, signs and words that Number() would accept', () => {
+    for (const text of ['1e9', '0x10', 'Infinity', '-5', '+5', '1,000.5', '0b11']) expect(parseNum(text)).toBeUndefined();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertWeight, kgToLb, lbToKg, normalizeName, roundToStep, toKg, weightStep } from './units';
+import { convertRounded, convertWeight, kgToLb, lbToKg, normalizeName, roundToStep, toKg, weightStep } from './units';
 
 describe('units', () => {
   it('converts lb to kg with the exact factor', () => {
@@ -24,6 +24,15 @@ describe('units', () => {
   it('weightStep is 2.5 kg / 5 lb', () => {
     expect(weightStep('kg')).toBe(2.5);
     expect(weightStep('lb')).toBe(5);
+  });
+  it('convertRounded keeps light loads instead of collapsing them to zero', () => {
+    expect(convertRounded(1, 'kg', 'lb')).toBe(2); // was 0 with the 5 lb step
+    expect(convertRounded(5, 'lb', 'kg')).toBe(2.5);
+    expect(convertRounded(0.1, 'kg', 'lb')).toBe(0.5);
+    expect(convertRounded(80, 'kg', 'lb')).toBe(175);
+    expect(convertRounded(180, 'lb', 'kg')).toBe(82.5);
+    expect(convertRounded(0, 'kg', 'lb')).toBe(0);
+    expect(convertRounded(42, 'kg', 'kg')).toBe(42);
   });
   it('normalizeName ignores case, accents and spacing', () => {
     expect(normalizeName('  Jalón   UNI ')).toBe('jalon uni');

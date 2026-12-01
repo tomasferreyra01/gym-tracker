@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { DayTemplate, ExercisePrefs, SetEntry } from '../domain/types';
+import { dayKeyFor, fromLocalDate } from '../domain/dates';
+import type { DayKey, DayTemplate, ExercisePrefs, SetEntry } from '../domain/types';
 import type { SessionPlan } from '../domain/templates';
 import type { OutboxEntry, SyncState } from '../application/ports';
 
@@ -8,7 +9,8 @@ export interface GymDB extends DBSchema {
   outbox: { key: string; value: OutboxEntry };
   templates: { key: string; value: DayTemplate };
   prefs: { key: string; value: ExercisePrefs };
-  plans: { key: string; value: SessionPlan };
+  /** v4: one plan per date and day template, keyed by `planId`. */
+  plans: { key: string; value: SessionPlan & { id: string } };
   /**
    * Single-record store keyed by a fixed name:
    * - 'sync' (v2): sync config/cursor
@@ -22,6 +24,8 @@ export type Db = IDBPDatabase<GymDB>;
 export const META_SYNC = 'sync';
 export const META_OUTBOX_SEQ = 'outboxSeq';
 
+export const planId = (date: string, dayKey: DayKey) => `${date}|${dayKey}`;
+
 /**
  * - blocked: this tab needs a schema upgrade but another tab still holds the old version open.
  * - blocking: another tab needs an upgrade; this connection was closed to let it proceed.
@@ -30,7 +34,7 @@ export const META_OUTBOX_SEQ = 'outboxSeq';
 export type DbEvent = 'blocked' | 'blocking' | 'terminated';
 
 export function openGymDb(name = 'gym-tracker', onEvent: (event: DbEvent) => void = () => undefined): Promise<Db> {
-  return openDB<GymDB>(name, 3, {
+  return openDB<GymDB>(name, 4, {
     async upgrade(db, oldVersion, _newVersion, tx) {
       if (oldVersion < 1) {
         const sets = db.createObjectStore('sets', { keyPath: 'id' });
@@ -38,7 +42,7 @@ export function openGymDb(name = 'gym-tracker', onEvent: (event: DbEvent) => voi
         db.createObjectStore('outbox', { keyPath: 'id' });
         db.createObjectStore('templates', { keyPath: 'dayKey' });
         db.createObjectStore('prefs', { keyPath: 'key' });
-        db.createObjectStore('plans', { keyPath: 'date' });
+        db.createObjectStore('plans', { keyPath: 'id' });
       }
       if (oldVersion < 2) db.createObjectStore('meta');
       if (oldVersion >= 1 && oldVersion < 3) {
@@ -50,6 +54,20 @@ export function openGymDb(name = 'gym-tracker', onEvent: (event: DbEvent) => voi
         let seq = 0;
         for (const entry of pending) await outbox.put({ id: entry.id, seq: ++seq });
         await tx.objectStore('meta').put(seq, META_OUTBOX_SEQ);
+      }
+      if (oldVersion >= 1 && oldVersion < 4) {
+        // v4: plans used to be keyed by date alone, so a swap leaked into every template chosen
+        // that day. Each old plan goes to the template that was in use: the one its date's sets
+        // were logged under, else the weekday's.
+        const old = (await tx.objectStore('plans').getAll()) as unknown as SessionPlan[];
+        db.deleteObjectStore('plans');
+        const plans = db.createObjectStore('plans', { keyPath: 'id' });
+        for (const plan of old) {
+          const logged = await tx.objectStore('sets').index('by-date').getAll(plan.date);
+          const newest = logged.reduce<SetEntry | undefined>((last, s) => (!last || s.createdAt > last.createdAt ? s : last), undefined);
+          const dayKey = newest?.dayKey ?? dayKeyFor(fromLocalDate(plan.date));
+          await plans.put({ ...plan, dayKey, id: planId(plan.date, dayKey) });
+        }
       }
     },
     blocked: () => onEvent('blocked'),

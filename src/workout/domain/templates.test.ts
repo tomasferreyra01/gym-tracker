@@ -22,19 +22,35 @@ describe('template editing', () => {
 });
 
 describe('session plan', () => {
-  it('swap removes the original and adds the replacement', () => {
-    const plan = swapInPlan(emptyPlan('2026-01-05'), 'B', 'X');
-    expect(resolveSessionExercises(t, plan, [])).toEqual(['A', 'C', 'X']);
+  const plan0 = emptyPlan('2026-01-05', 'mon');
+  it('swap puts the replacement where the original was', () => {
+    const plan = swapInPlan(plan0, 'B', 'X');
+    expect(resolveSessionExercises(t, plan, [])).toEqual(['A', 'X', 'C']); // used to be A, C, X
+  });
+  it('swapping the replacement again keeps the slot, and swapping back restores the template', () => {
+    const twice = swapInPlan(swapInPlan(plan0, 'B', 'X'), 'x', 'Y');
+    expect(resolveSessionExercises(t, twice, [])).toEqual(['A', 'Y', 'C']);
+    const back = swapInPlan(swapInPlan(plan0, 'B', 'X'), 'X', 'b');
+    expect(resolveSessionExercises(t, back, [])).toEqual(['A', 'B', 'C']);
+    expect(back.swaps).toEqual([]);
+  });
+  it('swaps an extra exercise in place', () => {
+    const plan = swapInPlan(addToPlan(addToPlan(plan0, 'N'), 'M'), 'N', 'Z');
+    expect(resolveSessionExercises(t, plan, [])).toEqual(['A', 'B', 'C', 'Z', 'M']);
+  });
+  it('keeps a swapped-out exercise that already has sets, followed by its replacement', () => {
+    const plan = swapInPlan(plan0, 'B', 'X');
+    expect(resolveSessionExercises(t, plan, [makeSet({ exercise: 'B' })])).toEqual(['A', 'B', 'X', 'C']);
   });
   it('keeps a removed exercise visible if it already has sets', () => {
-    const plan = removeFromPlan(emptyPlan('d'), 'B');
+    const plan = removeFromPlan(plan0, 'B');
     expect(resolveSessionExercises(t, plan, [makeSet({ exercise: 'B' })])).toEqual(['A', 'B', 'C']);
   });
   it('shows exercises logged that day that are not in the template', () => {
-    expect(resolveSessionExercises(t, emptyPlan('d'), [makeSet({ exercise: 'Z' })])).toEqual(['A', 'B', 'C', 'Z']);
+    expect(resolveSessionExercises(t, plan0, [makeSet({ exercise: 'Z' })])).toEqual(['A', 'B', 'C', 'Z']);
   });
   it('adding back a removed exercise un-removes it; no duplicate extras', () => {
-    let plan = removeFromPlan(emptyPlan('d'), 'B');
+    let plan = removeFromPlan(plan0, 'B');
     plan = addToPlan(plan, 'b');
     expect(plan.removed).toEqual([]);
     plan = addToPlan(addToPlan(plan, 'N'), 'n');

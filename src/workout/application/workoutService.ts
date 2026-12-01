@@ -1,4 +1,4 @@
-import { buildCatalog, findExisting } from '../domain/catalog';
+import { buildCatalog, findExisting, rankCatalog } from '../domain/catalog';
 import {
   addToPlan,
   emptyPlan,
@@ -8,7 +8,8 @@ import {
   type SessionPlan,
 } from '../domain/templates';
 import type { DayKey, DayTemplate, ExercisePrefs, Side, SetEntry, Unit } from '../domain/types';
-import { convertWeight, normalizeName, roundToStep, weightStep } from '../domain/units';
+import { bySetOrder } from '../domain/sets';
+import { convertRounded, normalizeName } from '../domain/units';
 import type { Ports } from './ports';
 
 export interface WorkoutDeps {
@@ -30,10 +31,10 @@ export interface LogSetInput {
 
 export type SetPatch = Partial<Pick<SetEntry, 'weight' | 'unit' | 'reps' | 'rir' | 'note' | 'side'>>;
 
+/** Prefill for the next set. RIR is never carried over: it describes how one set felt. */
 export interface SetSuggestion {
   weight: number;
   reps: number;
-  rir?: number;
 }
 
 const sameExercise = (a: string, b: string) => normalizeName(a) === normalizeName(b);
@@ -52,12 +53,16 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
     const date = all.reduce((m, s) => (s.date > m ? s.date : m), all[0].date);
     const sets = all
       .filter((s) => s.date === date)
-      .sort((a, b) => a.setNumber - b.setNumber || a.createdAt - b.createdAt);
+      .sort(bySetOrder);
     return { date, sets };
   }
 
+  const planFor = async (date: string, dayKey: DayKey): Promise<SessionPlan> => (await ports.plans.get(date, dayKey)) ?? emptyPlan(date, dayKey);
+
+  /** Every known exercise name, the most logged first (what the picker shows before typing). */
   async function getCatalog(): Promise<string[]> {
-    return buildCatalog(await ports.templates.list(), await ports.sets.listAll());
+    const sets = await ports.sets.listAll();
+    return rankCatalog(buildCatalog(await ports.templates.list(), sets), sets);
   }
   async function getPrefs(exercise: string): Promise<ExercisePrefs> {
     const key = normalizeName(exercise);
@@ -73,21 +78,18 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
     async getSession(date: string, dayKey: DayKey): Promise<{ exercises: string[]; plan: SessionPlan }> {
       const templates = await ports.templates.list();
       const template = templates.find((t) => t.dayKey === dayKey)!;
-      const plan = (await ports.plans.get(date)) ?? emptyPlan(date);
+      const plan = await planFor(date, dayKey);
       const daySets = await ports.sets.listByDate(date);
       return { exercises: resolveSessionExercises(template, plan, daySets), plan };
     },
-    async swapExercise(date: string, from: string, to: string) {
-      const plan = (await ports.plans.get(date)) ?? emptyPlan(date);
-      await ports.plans.save(swapInPlan(plan, from, to));
+    async swapExercise(date: string, dayKey: DayKey, from: string, to: string) {
+      await ports.plans.save(swapInPlan(await planFor(date, dayKey), from, to));
     },
-    async addExtraExercise(date: string, name: string) {
-      const plan = (await ports.plans.get(date)) ?? emptyPlan(date);
-      await ports.plans.save(addToPlan(plan, name));
+    async addExtraExercise(date: string, dayKey: DayKey, name: string) {
+      await ports.plans.save(addToPlan(await planFor(date, dayKey), name));
     },
-    async removeFromSession(date: string, name: string) {
-      const plan = (await ports.plans.get(date)) ?? emptyPlan(date);
-      await ports.plans.save(removeFromPlan(plan, name));
+    async removeFromSession(date: string, dayKey: DayKey, name: string) {
+      await ports.plans.save(removeFromPlan(await planFor(date, dayKey), name));
     },
 
     // ---- catalog & prefs ----
@@ -138,23 +140,24 @@ export function createWorkoutService(ports: Ports, deps: Partial<WorkoutDeps> = 
     deleteSet: (id: string) => ports.sets.softDelete(id, now()),
 
     /**
-     * Prefill for the next set: last set today on the same side, else the matching set of the
-     * previous session, else that session's last set. Weight is converted if the unit changed.
+     * Prefill for the next set on `side`, from the first of these that exists:
+     * 1. today's set with the same number on the other side (the right arm mirrors the left);
+     * 2. the last set today on the same side;
+     * 3. the first set of the previous session on that side, else that session's first set.
+     * Weight is converted if the unit changed.
      */
     async suggestNext(date: string, exercise: string, side: Side, unit: Unit): Promise<SetSuggestion | undefined> {
-      const today = (await exerciseSetsOn(date, exercise)).filter((s) => s.side === side);
-      const last = today[today.length - 1];
-      let source: SetEntry | undefined = last;
+      const today = await exerciseSetsOn(date, exercise);
+      const sameSide = today.filter((s) => s.side === side);
+      const otherSide = side === 'both' ? [] : today.filter((s) => s.side !== side && s.side !== 'both');
+      let source: SetEntry | undefined = otherSide[sameSide.length] ?? sameSide[sameSide.length - 1];
       if (!source) {
         const prev = await previousSession(exercise, date);
         const prevSide = prev?.sets.filter((s) => s.side === side) ?? [];
-        const pool = prevSide.length ? prevSide : (prev?.sets ?? []);
-        source = pool.find((s) => s.setNumber === 1) ?? pool[0];
+        source = (prevSide.length ? prevSide : (prev?.sets ?? []))[0];
       }
       if (!source) return undefined;
-      const w =
-        source.unit === unit ? source.weight : roundToStep(convertWeight(source.weight, source.unit, unit), weightStep(unit));
-      return { weight: w, reps: source.reps, rir: source.rir };
+      return { weight: convertRounded(source.weight, source.unit, unit), reps: source.reps };
     },
   };
 }

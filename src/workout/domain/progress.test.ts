@@ -18,6 +18,11 @@ describe('exerciseSeries', () => {
     expect(s[0].e1rmKg).toBeCloseTo(90 * (1 + 8 / 30), 5);
     expect(s[2].topWeightKg).toBeCloseTo(99.79, 1);
   });
+  it('estimates a 1RM only from sets of up to 12 reps, and reports the top reps', () => {
+    const s = exerciseSeries([makeSet({ date: '2026-01-05', weight: 40, reps: 30 }), makeSet({ date: '2026-01-12', weight: 40, reps: 12 })], 'Press plano');
+    expect(s[0]).toMatchObject({ e1rmKg: null, topReps: 30, topWeightKg: 40 });
+    expect(s[1].e1rmKg).toBeCloseTo(56, 5);
+  });
   it('is empty for unknown exercises', () => {
     expect(exerciseSeries([makeSet()], 'Nada')).toEqual([]);
   });
@@ -37,13 +42,27 @@ describe('exerciseRecords', () => {
     expect(r.bestE1rm?.date).toBe('2026-01-08');
     expect(r.heaviest?.weightKg).toBe(105);
     expect(r.repsAtWeight).toEqual([
-      { weightKg: 105, reps: 1, date: '2026-01-07' },
-      { weightKg: 100, reps: 7, date: '2026-01-08' },
-      { weightKg: 80, reps: 12, date: '2026-01-06' },
+      { weight: 105, unit: 'kg', weightKg: 105, reps: 1, date: '2026-01-07' },
+      { weight: 100, unit: 'kg', weightKg: 100, reps: 7, date: '2026-01-08' },
+      { weight: 80, unit: 'kg', weightKg: 80, reps: 12, date: '2026-01-06' },
     ]);
+    expect(r.mostReps).toEqual({ reps: 12, weightKg: 80, date: '2026-01-06' });
   });
   it('returns empty records when nothing is logged', () => {
-    expect(exerciseRecords([], 'X')).toEqual({ bestE1rm: undefined, heaviest: undefined, repsAtWeight: [] });
+    expect(exerciseRecords([], 'X')).toEqual({ bestE1rm: undefined, heaviest: undefined, mostReps: undefined, repsAtWeight: [] });
+  });
+  it('keeps the weight as logged, so lb sets never show conversion artifacts', () => {
+    const r = exerciseRecords([makeSet({ weight: 135, unit: 'lb', reps: 8 }), makeSet({ weight: 135, unit: 'lb', reps: 10 }), makeSet({ weight: 60, unit: 'kg', reps: 9 })], 'Press plano');
+    expect(r.repsAtWeight.map((x) => `${x.weight}${x.unit} x ${x.reps}`)).toEqual(['135lb x 10', '60kg x 9']);
+  });
+  it('does not let a high-rep set take the estimated 1RM record', () => {
+    const r = exerciseRecords([makeSet({ weight: 40, reps: 40, date: '2026-01-05' }), makeSet({ weight: 70, reps: 5, date: '2026-01-06' })], 'Press plano');
+    expect(r.bestE1rm?.date).toBe('2026-01-06'); // Epley would give 40x40 = 93 kg vs 81.7 kg
+    expect(r.mostReps?.reps).toBe(40);
+  });
+  it('gives a bodyweight exercise a reps record instead of nothing', () => {
+    const r = exerciseRecords([makeSet({ weight: 0, reps: 12, date: '2026-01-05' }), makeSet({ weight: 0, reps: 15, date: '2026-01-12' })], 'Press plano');
+    expect(r).toEqual({ bestE1rm: undefined, heaviest: undefined, mostReps: { reps: 15, weightKg: 0, date: '2026-01-12' }, repsAtWeight: [] });
   });
 });
 

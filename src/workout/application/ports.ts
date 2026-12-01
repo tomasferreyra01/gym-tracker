@@ -1,4 +1,4 @@
-import type { DayTemplate, ExercisePrefs, SetEntry } from '../domain/types';
+import type { DayKey, DayTemplate, ExercisePrefs, SetEntry } from '../domain/types';
 import type { SessionPlan } from '../domain/templates';
 
 export interface OutboxEntry {
@@ -24,7 +24,8 @@ export interface SetRepository {
    * Read-modify-write of a live set in one transaction. `updatedAt` is stamped as
    * `max(now, stored + 1)`: it always moves forward, even if this device's clock is behind the
    * one that wrote the stored version, so the change is never discarded as stale by the remote.
-   * Returns undefined when the set does not exist or is deleted.
+   * A set moved to another side is renumbered after the sets already on that side, in the same
+   * transaction. Returns undefined when the set does not exist or is deleted.
    */
   update(id: string, now: number, change: (current: SetEntry) => SetEntry): Promise<SetEntry | undefined>;
   /** Soft delete (deleted + monotonic updatedAt, see `update`) and enqueue an outbox entry. */
@@ -61,7 +62,7 @@ export interface PrefsRepository {
 }
 
 export interface SessionPlanRepository {
-  get(date: string): Promise<SessionPlan | undefined>;
+  get(date: string, dayKey: DayKey): Promise<SessionPlan | undefined>;
   save(plan: SessionPlan): Promise<void>;
 }
 

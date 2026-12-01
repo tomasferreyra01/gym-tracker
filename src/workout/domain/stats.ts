@@ -1,4 +1,4 @@
-import type { SetEntry } from './types';
+import type { SetEntry, Unit } from './types';
 import { normalizeName, toKg } from './units';
 
 /** Epley estimated one-rep max. Returns the weight itself for a single. */
@@ -12,8 +12,12 @@ export function setVolumeKg(s: Pick<SetEntry, 'weight' | 'unit' | 'reps'>): numb
   return toKg(s.weight, s.unit) * s.reps;
 }
 
+/** Above this many reps the Epley estimate drifts too far from a real single to call it a record. */
+export const E1RM_MAX_REPS = 12;
+
+/** Estimated 1RM in kg; 0 when the set cannot give one (no weight, no reps, or too many reps). */
 export function setE1rmKg(s: Pick<SetEntry, 'weight' | 'unit' | 'reps'>): number {
-  return epley1RM(toKg(s.weight, s.unit), s.reps);
+  return s.reps > E1RM_MAX_REPS ? 0 : epley1RM(toKg(s.weight, s.unit), s.reps);
 }
 
 const live = (sets: SetEntry[]) => sets.filter((s) => !s.deleted);
@@ -126,8 +130,10 @@ export interface ExerciseSession {
   date: string;
   /** Heaviest weight of the session in kg. */
   topWeightKg: number;
-  /** Best estimated 1RM of the session in kg. */
-  e1rmKg: number;
+  /** Best estimated 1RM of the session in kg; null when no set of the session can give one. */
+  e1rmKg: number | null;
+  /** Most reps in one set of the session. */
+  topReps: number;
 }
 
 /** Per-session series (ascending by date) for one exercise, ready to chart. */
@@ -137,38 +143,58 @@ export function exerciseSeries(sets: SetEntry[], exercise: string): ExerciseSess
   for (const s of live(sets)) {
     if (normalizeName(s.exercise) !== wanted) continue;
     const w = toKg(s.weight, s.unit);
-    const cur = byDate.get(s.date) ?? { date: s.date, topWeightKg: 0, e1rmKg: 0 };
+    const cur = byDate.get(s.date) ?? { date: s.date, topWeightKg: 0, e1rmKg: null, topReps: 0 };
     cur.topWeightKg = Math.max(cur.topWeightKg, w);
-    cur.e1rmKg = Math.max(cur.e1rmKg, setE1rmKg(s));
+    const e1rm = setE1rmKg(s);
+    if (e1rm > 0) cur.e1rmKg = Math.max(cur.e1rmKg ?? 0, e1rm);
+    cur.topReps = Math.max(cur.topReps, s.reps);
     byDate.set(s.date, cur);
   }
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export interface ExerciseRecords {
-  bestE1rm?: PersonalRecord;
-  heaviest?: PersonalRecord;
-  /** Best reps at each distinct weight (kg, rounded to 0.1), heaviest first. */
-  repsAtWeight: { weightKg: number; reps: number; date: string }[];
+export interface RepsAtWeight {
+  /** The weight as it was logged, in its own unit: 135 lb stays 135 lb whatever unit is displayed. */
+  weight: number;
+  unit: Unit;
+  weightKg: number;
+  reps: number;
+  date: string;
 }
 
-/** All-time records for one exercise. Sets with no weight or reps are ignored. */
+export interface ExerciseRecords {
+  /** Best estimated 1RM, from sets of at most E1RM_MAX_REPS reps. */
+  bestE1rm?: PersonalRecord;
+  heaviest?: PersonalRecord;
+  /** Most reps in one set, whatever the weight; the only record a bodyweight exercise has. */
+  mostReps?: { reps: number; weightKg: number; date: string };
+  /** Best reps at each distinct logged weight, heaviest first. */
+  repsAtWeight: RepsAtWeight[];
+}
+
+/** All-time records for one exercise. Sets without reps are ignored. */
 export function exerciseRecords(sets: SetEntry[], exercise: string): ExerciseRecords {
   const wanted = normalizeName(exercise);
   let bestE1rm: PersonalRecord | undefined;
   let heaviest: PersonalRecord | undefined;
-  const atWeight = new Map<number, { weightKg: number; reps: number; date: string }>();
+  let mostReps: ExerciseRecords['mostReps'];
+  const atWeight = new Map<string, RepsAtWeight>();
   for (const s of live(sets)) {
-    if (normalizeName(s.exercise) !== wanted || s.weight <= 0 || s.reps <= 0) continue;
+    if (normalizeName(s.exercise) !== wanted || s.reps <= 0) continue;
     const weightKg = toKg(s.weight, s.unit);
+    if (!mostReps || s.reps > mostReps.reps || (s.reps === mostReps.reps && weightKg > mostReps.weightKg)) {
+      mostReps = { reps: s.reps, weightKg, date: s.date };
+    }
+    if (s.weight <= 0) continue; // bodyweight: no weight-based record
     const rec: PersonalRecord = { exercise: s.exercise, date: s.date, weightKg, reps: s.reps, e1rmKg: setE1rmKg(s) };
-    if (!bestE1rm || rec.e1rmKg > bestE1rm.e1rmKg) bestE1rm = rec;
+    if (rec.e1rmKg > 0 && (!bestE1rm || rec.e1rmKg > bestE1rm.e1rmKg)) bestE1rm = rec;
     if (!heaviest || weightKg > heaviest.weightKg || (weightKg === heaviest.weightKg && s.reps > heaviest.reps)) heaviest = rec;
-    const key = Math.round(weightKg * 10) / 10;
+    // Keyed by what was typed, so a converted value never shows up as "134.9 lb".
+    const key = `${s.unit}|${s.weight}`;
     const cur = atWeight.get(key);
-    if (!cur || s.reps > cur.reps) atWeight.set(key, { weightKg: key, reps: s.reps, date: s.date });
+    if (!cur || s.reps > cur.reps) atWeight.set(key, { weight: s.weight, unit: s.unit, weightKg, reps: s.reps, date: s.date });
   }
-  return { bestE1rm, heaviest, repsAtWeight: [...atWeight.values()].sort((a, b) => b.weightKg - a.weightKg) };
+  return { bestE1rm, heaviest, mostReps, repsAtWeight: [...atWeight.values()].sort((a, b) => b.weightKg - a.weightKg) };
 }
 
 /** Exercise names (first-seen spelling) ordered by number of live sets, most logged first. */

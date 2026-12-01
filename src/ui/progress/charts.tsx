@@ -7,7 +7,8 @@ const M = { l: 40, r: 12, t: 12, b: 26 };
 export interface Series {
   name: string;
   className: string;
-  values: number[];
+  /** one value per label; null where the session has no value (the line skips it) */
+  values: (number | null)[];
 }
 
 function niceMax(v: number): number {
@@ -53,7 +54,7 @@ function Axes({ max, labels, xs }: { max: number; labels: string[]; xs: number[]
 }
 
 export function LineChart({ labels, series, ariaLabel }: { labels: string[]; series: Series[]; ariaLabel: string }) {
-  const all = series.flatMap((s) => s.values);
+  const all = series.flatMap((s) => s.values).filter((v): v is number => v !== null);
   const max = niceMax(Math.max(...all, 0) * 1.05);
   const n = labels.length;
   const xs = labels.map((_, i) => (n === 1 ? (M.l + W - M.r) / 2 : M.l + ((W - M.l - M.r) * i) / (n - 1)));
@@ -61,13 +62,17 @@ export function LineChart({ labels, series, ariaLabel }: { labels: string[]; ser
   return (
     <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel}>
       <Axes max={max} labels={labels} xs={xs} />
-      {series.map((s) => (
-        <g key={s.name} className={s.className}>
-          <polyline className="chart-line" fill="none" points={s.values.map((v, i) => `${xs[i]},${y(v)}`).join(' ')} />
-          {/* Only the latest point is marked; a dot per session turns a thin line into noise. */}
-          {n > 0 && <circle className="chart-dot" cx={xs[n - 1]} cy={y(s.values[n - 1])} r={3} />}
-        </g>
-      ))}
+      {series.map((s) => {
+        const points = s.values.flatMap((v, i) => (v === null ? [] : [{ x: xs[i], y: y(v) }]));
+        const last = points[points.length - 1];
+        return (
+          <g key={s.name} className={s.className}>
+            <polyline className="chart-line" fill="none" points={points.map((p) => `${p.x},${p.y}`).join(' ')} />
+            {/* Only the latest point is marked; a dot per session turns a thin line into noise. */}
+            {last && <circle className="chart-dot" cx={last.x} cy={last.y} r={3} />}
+          </g>
+        );
+      })}
     </svg>
   );
 }
