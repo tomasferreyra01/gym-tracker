@@ -6,6 +6,7 @@ import { useServices } from '../services';
 import { PlusIcon } from '../shared/icons';
 import { animateOnce, SPRING, token } from '../shared/motion';
 import { useAction } from '../shared/useAction';
+import { useConfirm } from '../shared/useConfirm';
 import { SetForm, type SetDraft } from './SetForm';
 
 interface Props {
@@ -77,6 +78,7 @@ export function SetList({ sets, unilateral = false, onChanged, onEditing, freshI
 
   const setEditing = (next: Editing | null) => {
     setEditingState(next);
+    confirmDelete.cancel(); // an armed delete must not outlive the form it belongs to
     onEditing?.(next !== null);
   };
 
@@ -109,6 +111,8 @@ export function SetList({ sets, unilateral = false, onChanged, onEditing, freshI
     onChanged();
   };
 
+  const confirmDelete = useConfirm(() => run(remove));
+
   if (groups.length === 0) return null;
   return (
     <ol ref={list} className="set-list">
@@ -134,7 +138,8 @@ export function SetList({ sets, unilateral = false, onChanged, onEditing, freshI
                 // Relabels the number as typed: this is for a set logged under the wrong unit.
                 onUnitChange={(unit) => setEditing({ ...mine, unit })}
                 onSubmit={() => run(save)}
-                onDelete={() => run(remove)}
+                onDelete={confirmDelete.trigger}
+                deleteArmed={confirmDelete.armed}
                 onCancel={() => setEditing(null)}
                 onDrop={canDrop ? () => startDrop(g) : undefined}
               />

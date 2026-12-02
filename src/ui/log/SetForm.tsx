@@ -26,6 +26,8 @@ interface Props {
   onUnitChange?: (unit: Unit) => void;
   onSubmit: () => void;
   onDelete?: () => void;
+  /** the delete is waiting for a second tap */
+  deleteArmed?: boolean;
   onCancel?: () => void;
   /** given when a drop can be added to the set being edited */
   onDrop?: () => void;
@@ -42,7 +44,7 @@ export const UNITS = [
 const RIRS = [{ value: -1, label: '–' }, ...[0, 1, 2, 3, 4].map((n) => ({ value: n, label: String(n) }))];
 
 /** Presentational form shared by "add set" and "edit set". */
-export function SetForm({ draft, unit, unilateral, submitLabel, busy = false, onChange, onUnitChange, onSubmit, onDelete, onCancel, onDrop }: Props) {
+export function SetForm({ draft, unit, unilateral, submitLabel, busy = false, onChange, onUnitChange, onSubmit, onDelete, deleteArmed = false, onCancel, onDrop }: Props) {
   const [more, setMore] = useState(draft.rir !== undefined || draft.note !== '');
   const patch = (p: Partial<SetDraft>) => onChange({ ...draft, ...p });
 
@@ -76,14 +78,14 @@ export function SetForm({ draft, unit, unilateral, submitLabel, busy = false, on
         </button>
       )}
       <div className="form-actions">
+        {onDelete && (
+          <button type="button" className="danger" aria-live="polite" disabled={busy} onClick={onDelete}>
+            {deleteArmed ? 'Tap again to delete' : 'Delete'}
+          </button>
+        )}
         {onCancel && (
           <button type="button" className="secondary" disabled={busy} onClick={onCancel}>
             Cancel
-          </button>
-        )}
-        {onDelete && (
-          <button type="button" className="danger" disabled={busy} onClick={onDelete}>
-            Delete
           </button>
         )}
         <button type="button" className="primary" disabled={busy} onClick={onSubmit}>

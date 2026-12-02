@@ -34,7 +34,7 @@ export const notices = {
   reportError(error: unknown) {
     console.error(error);
     // A pending "reload" notice explains the failure better than the error it causes.
-    if (!current?.reload) set({ text: `Something went wrong and your last change may not be saved: ${describe(error)}` });
+    if (!current?.reload) set({ text: `Couldn't save your last change (${describe(error)}). Check it and try again.` });
   },
 };
 

@@ -23,9 +23,10 @@ export function Stepper({ label, value, step, limit, integer = false, unit, onCh
   // The new number slides in from the side the value moved to: up when it grew, down when it shrank.
   useLayoutEffect(() => {
     if (shown.current === value) return;
-    const offset = value > shown.current ? 8 : -8;
+    const offset = value > shown.current ? 4 : -4;
     shown.current = value;
-    animateOnce(number.current, [{ transform: `translateY(${offset}px)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: EASE_OUT });
+    number.current?.getAnimations?.().forEach((a) => a.cancel());
+    animateOnce(number.current, [{ transform: `translateY(${offset}px)`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 120, easing: EASE_OUT });
   }, [value]);
 
   const commit = () => {

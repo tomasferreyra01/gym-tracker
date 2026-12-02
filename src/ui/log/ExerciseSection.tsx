@@ -86,8 +86,11 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
   }, [expanded, service, exercise, date]);
 
   useEffect(() => {
-    if (expanded && reveal) root.current?.scrollIntoView({ block: 'nearest' });
     if (!expanded) setFreshId(undefined); // reopening must not replay the entrance of an old set
+    if (!expanded || !reveal) return;
+    // Revealed once the expand has finished: scrolling while the body still grows would aim at the wrong height.
+    const timer = setTimeout(() => root.current?.scrollIntoView({ block: 'nearest' }), COLLAPSE_MS);
+    return () => clearTimeout(timer);
   }, [expanded, reveal]);
 
   // Prefill the next set when the exercise opens, a set is logged or removed, or the side to log
