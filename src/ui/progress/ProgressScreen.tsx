@@ -86,6 +86,56 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
     return drops.map((d) => ` → ${shown(toKg(d.weight, d.unit))} × ${d.reps}`).join('');
   };
   const change = best?.change;
+  // The set behind the hero number, shown under it so the Records group does not repeat it.
+  const heroSource =
+    metric === 'e1rm' && records?.bestE1rm
+      ? `${shown(records.bestE1rm.weightKg)} × ${records.bestE1rm.reps}${dropsAfter(records.bestE1rm.id)} · ${fmtDate(records.bestE1rm.date)}`
+      : metric === 'weight' && records?.heaviest
+        ? `× ${records.heaviest.reps}${dropsAfter(records.heaviest.id)} · ${fmtDate(records.heaviest.date)}`
+        : metric === 'reps' && records?.mostReps
+          ? fmtDate(records.mostReps.date)
+          : undefined;
+  // Records other than the hero's own metric, at most two (the group is a two-cell row).
+  const otherRecords = [
+    metric !== 'e1rm' && records?.bestE1rm && (
+      <div className="stat" key="e1rm">
+        <span className="stat-label">Best est. 1RM</span>
+        <span className="stat-value">
+          {shown(records.bestE1rm.e1rmKg)}
+          <small>{u}</small>
+        </span>
+        <span className="stat-meta">
+          {shown(records.bestE1rm.weightKg)} × {records.bestE1rm.reps}
+          {dropsAfter(records.bestE1rm.id)} · {fmtDate(records.bestE1rm.date)}
+        </span>
+      </div>
+    ),
+    metric !== 'weight' && records?.heaviest && (
+      <div className="stat" key="heaviest">
+        <span className="stat-label">Heaviest</span>
+        <span className="stat-value">
+          {shown(records.heaviest.weightKg)}
+          <small>{u}</small>
+        </span>
+        <span className="stat-meta">
+          × {records.heaviest.reps}
+          {dropsAfter(records.heaviest.id)} · {fmtDate(records.heaviest.date)}
+        </span>
+      </div>
+    ),
+    metric !== 'reps' && records?.mostReps && (
+      <div className="stat" key="reps">
+        <span className="stat-label">Most reps</span>
+        <span className="stat-value">{records.mostReps.reps}</span>
+        <span className="stat-meta">
+          {records.mostReps.weightKg > 0 ? `${shown(records.mostReps.weightKg)}${u} · ` : ''}
+          {fmtDate(records.mostReps.date)}
+        </span>
+      </div>
+    ),
+  ]
+    .filter(Boolean)
+    .slice(0, 2);
   return (
     <div className="screen">
       <header className="screen-head">
@@ -103,11 +153,14 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
 
       {best && (
         <section className="hero progress-hero" aria-label="Best">
-          <span className="hero-label">{HERO_LABEL[metric]}</span>
+          <span className="hero-label">
+            {HERO_LABEL[metric]} {metric !== 'weight' && <span className="pr-badge">PR</span>}
+          </span>
           <span className="progress-hero-value">
             {amount(best.current)}
             {metric !== 'reps' && <small>{u}</small>}
           </span>
+          {heroSource && <span className="stat-meta">{heroSource}</span>}
           {change !== undefined && (
             <span className={`hero-delta trend-${change > 0 ? 'up' : 'flat'}`}>
               <TrendGlyph trend={change > 0 ? 'up' : 'flat'} size={14} />
@@ -117,50 +170,10 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
         </section>
       )}
 
-      {records?.mostReps && (
+      {otherRecords.length > 0 && (
         <section className="section">
           <h2 className="section-label">Records</h2>
-          <div className="group stats">
-            {records.bestE1rm && (
-              <div className="stat">
-                <span className="stat-label">
-                  Best est. 1RM <span className="pr-badge">PR</span>
-                </span>
-                <span className="stat-value">
-                  {shown(records.bestE1rm.e1rmKg)}
-                  <small>{u}</small>
-                </span>
-                <span className="stat-meta">
-                  {shown(records.bestE1rm.weightKg)} × {records.bestE1rm.reps}
-                  {dropsAfter(records.bestE1rm.id)} · {fmtDate(records.bestE1rm.date)}
-                </span>
-              </div>
-            )}
-            {records.heaviest && (
-              <div className="stat">
-                <span className="stat-label">Heaviest</span>
-                <span className="stat-value">
-                  {shown(records.heaviest.weightKg)}
-                  <small>{u}</small>
-                </span>
-                <span className="stat-meta">
-                  × {records.heaviest.reps}
-                  {dropsAfter(records.heaviest.id)} · {fmtDate(records.heaviest.date)}
-                </span>
-              </div>
-            )}
-            {/* Fills the second cell when a 1RM cannot be estimated, and is the only record without weight. */}
-            {!(records.bestE1rm && records.heaviest) && (
-              <div className="stat">
-                <span className="stat-label">Most reps {!records.bestE1rm && <span className="pr-badge">PR</span>}</span>
-                <span className="stat-value">{records.mostReps.reps}</span>
-                <span className="stat-meta">
-                  {records.mostReps.weightKg > 0 ? `${shown(records.mostReps.weightKg)}${u} · ` : ''}
-                  {fmtDate(records.mostReps.date)}
-                </span>
-              </div>
-            )}
-          </div>
+          <div className="group stats">{otherRecords}</div>
         </section>
       )}
 
