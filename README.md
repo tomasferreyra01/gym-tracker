@@ -28,6 +28,9 @@ Icons are generated from `public/icon.svg` with `scripts/generate-icons.sh` (mac
 2. In the repository: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 3. Every push to `main` runs `.github/workflows/deploy.yml`: tests, then a build with
    `VITE_BASE=/<repo-name>/`, then deploy. The site is at `https://<user>.github.io/<repo-name>/`.
+4. On this repository GitHub records pushes but does not start the workflow from them, so publish
+   with `npm run release` from a clean `main`: it runs the checks, pushes, starts the deploy
+   workflow and waits until the site is live.
 
 ## Install on iPhone
 
