@@ -14,7 +14,7 @@ const file = process.argv[2] ?? join(here, 'out', 'import.json');
 const source = readFileSync(join(here, '..', '..', 'apps-script', 'Code.gs'), 'utf8');
 const gs = new Function(`${source}\nreturn { PROTOCOL_VERSION, MAX_OPS, MAX_BODY_CHARS, invalidField, parseRequest, applyOps };`)();
 
-const EXPECTED_PROTOCOL = 3;
+const EXPECTED_PROTOCOL = 4;
 const FIRST_DATE = '2026-05-18';
 const LAST_DATE = '2026-12-01';
 const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];

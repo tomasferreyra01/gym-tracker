@@ -17,7 +17,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 #: Must match PROTOCOL_VERSION in apps-script/Code.gs.
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 #: The only host the token is ever sent to (same rule as src/workout/application/syncUrl.ts).
 SYNC_HOST = 'script.google.com'
 #: Apps Script answers through a redirect to this domain; the redirect is a GET without the body.
