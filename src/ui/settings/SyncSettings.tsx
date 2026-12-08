@@ -20,8 +20,8 @@ export function SyncSettings() {
     setBusy(true);
     setMessage(null);
     try {
-      const result = await sync.syncNow();
-      setMessage(result.phase === 'error' ? `Sync failed: ${result.lastError ?? 'unknown error'}` : PHASE_LABELS[result.phase]);
+      // The outcome (up to date, offline, paused, last error) is already in the rows below.
+      await sync.syncNow();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));
     } finally {
