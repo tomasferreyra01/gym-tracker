@@ -47,7 +47,12 @@ warned first if some were not backed up yet). Signing in with a different accoun
 device replaces the previous account's local data.
 
 The Google Sheet integration ([apps-script/README.md](apps-script/README.md)) is no longer the sync
-remote; it will return as an optional backup/import.
+remote. **Settings > Import from Google Sheet** brings its history into the app once: enter the
+Apps Script URL and token, press Import. The sets are stored on the device and upload through the
+normal sync (to your account if you are signed in, otherwise on your first sign-in). The URL and
+token are used for that request only and are never saved. Sets the device already has in the same
+or a newer version are kept; deleted Sheet rows are not imported. The script must be the current
+`Code.gs`; very large Sheets are read in a single request that times out after 60 s.
 
 ## Supabase setup
 

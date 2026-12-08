@@ -79,6 +79,38 @@ describe('set repository + outbox', () => {
   });
 });
 
+describe('importRecords', () => {
+  it('stores new and strictly newer records, queues each, and skips the rest', async () => {
+    await ports.sets.save(makeSet({ id: 'a', weight: 100, updatedAt: 500 }));
+    await ports.sets.save(makeSet({ id: 'same', updatedAt: 500 }));
+    await ports.sets.save(makeSet({ id: 'gone', updatedAt: 100 }));
+    await ports.outbox.acknowledge(await ports.outbox.listPending());
+    const outcome = await ports.sets.importRecords([
+      makeSet({ id: 'a', weight: 90, updatedAt: 400 }), // older
+      makeSet({ id: 'same', weight: 1, updatedAt: 500 }), // equal
+      makeSet({ id: 'gone', deleted: true, updatedAt: 200 }), // newer tombstone for a stored set
+      makeSet({ id: 'new', updatedAt: 10 }),
+      makeSet({ id: 'ghost', deleted: true, updatedAt: 10 }), // tombstone of an unknown id
+    ]);
+    expect(outcome).toEqual({ written: 2, notNewer: 2, tombstonesSkipped: 1 });
+    expect((await ports.sets.get('a'))!.weight).toBe(100);
+    expect((await ports.sets.get('gone'))!.deleted).toBe(true);
+    expect(await ports.sets.get('ghost')).toBeUndefined();
+    expect((await ports.outbox.listPending()).map((e) => e.id).sort()).toEqual(['gone', 'new']);
+  });
+
+  it('keeps the outbox counter monotonic across batches', async () => {
+    await ports.sets.save(makeSet({ id: 'first' }));
+    await ports.outbox.acknowledge(await ports.outbox.listPending()); // counter is now 1
+    const many = Array.from({ length: 1200 }, (_, i) => makeSet({ id: `s${i}`, updatedAt: 1 }));
+    expect((await ports.sets.importRecords(many)).written).toBe(1200);
+    const seqs = (await ports.outbox.listPending()).map((e) => e.seq).sort((x, y) => x - y);
+    expect(seqs).toHaveLength(1200);
+    expect(seqs[0]).toBe(2);
+    expect(seqs[1199]).toBe(1201);
+  });
+});
+
 describe('schema upgrade and sync state', () => {
   it('upgrades a v1 database without losing sets and adds the sync state store', async () => {
     const v1 = await openDB('upgrade-test', 1, {

@@ -154,6 +154,8 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, identi
       await ports.outbox.acknowledge(batch);
       setStatus({ pending: await ports.outbox.count() });
     }
+    // Round cap reached: whatever is still queued (a large import) goes in a follow-up run.
+    if (status.pending > 0) rerun = true;
   }
 
   async function pull(state: SyncState): Promise<void> {

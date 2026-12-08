@@ -1,4 +1,5 @@
 import { AccountSettings } from './AccountSettings';
+import { ImportSettings } from './ImportSettings';
 import { RestSettings } from './RestSettings';
 import { SyncSettings } from './SyncSettings';
 import { RoutineSettings } from './RoutineSettings';
@@ -13,6 +14,7 @@ export function SettingsScreen() {
       <RestSettings />
       <AccountSettings />
       <SyncSettings />
+      <ImportSettings />
     </div>
   );
 }

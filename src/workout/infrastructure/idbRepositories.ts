@@ -1,5 +1,6 @@
 import type {
   OutboxEntry,
+  ImportOutcome,
   OutboxRepository,
   Ports,
   PrefsRepository,
@@ -17,6 +18,9 @@ import type { Routine, SetEntry } from '../domain/types';
 import { normalizeName } from '../domain/units';
 import { bySetOrder, groupSets, isDrop, MAX_DROPS } from '../domain/sets';
 import { META_OUTBOX_SEQ, META_SCHEDULE, META_SYNC, META_WEEKLY_ORDER, planId, type Db, type DbSource } from './db';
+
+/** Records per transaction of an import: keeps each one small on a history of thousands of sets. */
+const IMPORT_BATCH = 500;
 
 /** Transaction for anything that changes sets: the set, its outbox entry and the outbox counter commit together. */
 const writeTx = (db: Db) => db.transaction(['sets', 'outbox', 'meta'], 'readwrite');
@@ -174,6 +178,26 @@ export function createSetRepository(open: DbSource): SetRepository {
       }
       await tx.done;
       return applied;
+    },
+    async importRecords(sets) {
+      const outcome: ImportOutcome = { written: 0, notNewer: 0, tombstonesSkipped: 0 };
+      for (let i = 0; i < sets.length; i += IMPORT_BATCH) {
+        const tx = writeTx(await open());
+        const ids: string[] = [];
+        for (const remote of sets.slice(i, i + IMPORT_BATCH)) {
+          const local = await tx.objectStore('sets').get(remote.id);
+          if (!local && remote.deleted) outcome.tombstonesSkipped += 1;
+          else if (local && remote.updatedAt <= local.updatedAt) outcome.notNewer += 1;
+          else {
+            await tx.objectStore('sets').put(remote);
+            ids.push(remote.id);
+          }
+        }
+        await enqueue(tx, ids);
+        await tx.done;
+        outcome.written += ids.length;
+      }
+      return outcome;
     },
   };
 }

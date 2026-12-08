@@ -126,6 +126,15 @@ describe('push', () => {
     expect(status.lastError).toBeUndefined();
   });
 
+  it('keeps pushing in follow-up runs when the outbox outgrows one run (large import)', async () => {
+    // batchSize 2 and 50 rounds per run: 130 sets need three runs.
+    await ports.sets.importRecords(Array.from({ length: 130 }, (_, i) => makeSet({ id: `s${i}`, updatedAt: 10 })));
+    const status = await sync.syncNow();
+    expect(gateway.remote.size).toBe(130);
+    expect(await ports.outbox.count()).toBe(0);
+    expect(status).toMatchObject({ phase: 'idle', pending: 0 });
+  });
+
   it('sends deletes as tombstones that carry the full record', async () => {
     const set = makeSet({ id: 'a', updatedAt: 10 });
     await ports.sets.save(set);

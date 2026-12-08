@@ -58,6 +58,22 @@ export interface SetRepository {
    * does NOT enqueue outbox entries. Returns the number of records applied.
    */
   applyRemote(sets: SetEntry[]): Promise<number>;
+  /**
+   * Bring records from an outside source (one-shot import) into this device so they upload with the
+   * next sync. Same last-write-wins rule as `applyRemote` (stored only when new or strictly newer),
+   * but every stored record is queued in the outbox. A tombstone for an id that is not stored is
+   * skipped: there is nothing to upload. Written in batches, each its own transaction.
+   */
+  importRecords(sets: SetEntry[]): Promise<ImportOutcome>;
+}
+
+export interface ImportOutcome {
+  /** records stored and queued for upload */
+  written: number;
+  /** records not stored because the device already holds the same or a newer version */
+  notNewer: number;
+  /** deleted records for ids the device does not have */
+  tombstonesSkipped: number;
 }
 
 export interface OutboxRepository {

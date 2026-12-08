@@ -1,10 +1,12 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import { createSyncService, type SyncService, type SyncStatus } from '../workout/application/syncService';
+import { createImportService, type ImportService } from '../workout/application/importService';
 import { createWorkoutService, type WorkoutService } from '../workout/application/workoutService';
 import type { Ports, SetRepository } from '../workout/application/ports';
 import { createAccountService, type AccountService, type AccountState } from '../account/application/accountService';
 import { createSupabaseAuthGateway, unavailableAuthGateway } from '../account/infrastructure/supabaseAuthGateway';
 import { createSupabaseClient } from '../account/infrastructure/supabaseClient';
+import { createAppsScriptGateway } from '../workout/infrastructure/appsScriptGateway';
 import { createDbSource, type DbEvent } from '../workout/infrastructure/db';
 import { createIdbPorts } from '../workout/infrastructure/idbRepositories';
 import { createSupabaseSyncGateway, unavailableSyncGateway } from '../workout/infrastructure/supabaseSyncGateway';
@@ -15,6 +17,8 @@ export interface Services {
   workout: WorkoutService;
   sync: SyncService;
   account: AccountService;
+  /** one-shot import of the Google Sheet history */
+  importer: ImportService;
 }
 
 /** Every local write also nudges the sync service (debounced), without the UI knowing about sync. */
@@ -73,7 +77,8 @@ export async function createServices(): Promise<Services> {
   // Signing in (or another user, or a lost session) is an explicit sync request: it also lifts a pause.
   account.subscribe(() => void sync.syncNow());
   const ports: Ports = { ...base, sets: withSyncTrigger(base.sets, () => void sync.notifyLocalChange()) };
-  return { ports, workout: createWorkoutService(ports), sync, account };
+  const importer = createImportService(base, createAppsScriptGateway(), () => void sync.notifyLocalChange());
+  return { ports, workout: createWorkoutService(ports), sync, account, importer };
 }
 
 /** Starts sync and wires the browser triggers (app start, back online, app brought to foreground). */
