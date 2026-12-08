@@ -1,4 +1,4 @@
-# Gym Tracker
+# Liftrack
 
 Mobile-first PWA to log gym sets in a few taps and see your progress over time. It replaces a
 weekly-matrix spreadsheet: one record per set, kg/lb per set, left/right for unilateral work.

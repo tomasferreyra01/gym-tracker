@@ -50,8 +50,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['apple-touch-icon.png', 'icon.svg'],
       manifest: {
-        name: 'Gym Tracker',
-        short_name: 'Gym',
+        name: 'Liftrack',
+        short_name: 'Liftrack',
         description: 'Log sets fast at the gym and track your progress.',
         display: 'standalone',
         orientation: 'portrait',
