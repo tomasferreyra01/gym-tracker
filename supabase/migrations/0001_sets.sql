@@ -54,7 +54,7 @@ create table if not exists public.sets (
   sync_seq   bigint   not null,
   primary key (user_id, id),
   constraint sets_id_format       check (id ~ '^[A-Za-z0-9_-]{1,64}$'),
-  constraint sets_date_format     check (date ~ '^\d{4}-\d{2}-\d{2}$'),
+  constraint sets_date_format     check (date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
   constraint sets_day_key_enum    check (day_key in ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')),
   constraint sets_routine_format  check (routine_id ~ '^[a-z0-9-]{1,40}$'),
   constraint sets_exercise_length check (char_length(exercise) <= 100 and exercise ~ '\S'),
@@ -135,7 +135,7 @@ as $$
 begin
   if coalesce(jsonb_typeof(s), '') <> 'object' then return 'set'; end if;
   if coalesce(jsonb_typeof(s -> 'id'), '') <> 'string' or (s ->> 'id') !~ '^[A-Za-z0-9_-]{1,64}$' then return 'id'; end if;
-  if coalesce(jsonb_typeof(s -> 'date'), '') <> 'string' or (s ->> 'date') !~ '^\d{4}-\d{2}-\d{2}$' then return 'date'; end if;
+  if coalesce(jsonb_typeof(s -> 'date'), '') <> 'string' or (s ->> 'date') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then return 'date'; end if;
   if coalesce(jsonb_typeof(s -> 'dayKey'), '') <> 'string'
      or (s ->> 'dayKey') <> all (array['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']) then return 'dayKey'; end if;
   if coalesce(jsonb_typeof(s -> 'routineId'), '') <> 'string' or (s ->> 'routineId') !~ '^[a-z0-9-]{1,40}$' then return 'routineId'; end if;
@@ -167,7 +167,7 @@ $$;
 create or replace function public.sets_to_json(r public.sets)
 returns jsonb
 language sql
-immutable
+stable
 set search_path = ''
 as $$
   select jsonb_strip_nulls(jsonb_build_object(
