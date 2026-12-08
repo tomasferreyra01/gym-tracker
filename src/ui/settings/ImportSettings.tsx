@@ -48,7 +48,7 @@ export function ImportSettings() {
         Traé el historial de tu Sheet anterior a esta app, una sola vez. Se sube a tu cuenta si ya iniciaste sesión; si no, queda en este dispositivo
         y se sube cuando inicies sesión. Nada de este formulario se guarda.
       </p>
-      <form onSubmit={submit} noValidate>
+      <form className="stack-form" onSubmit={submit} noValidate>
         <div className="group">
           <label className="field">
             <span>URL de Apps Script</span>

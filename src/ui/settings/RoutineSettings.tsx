@@ -212,7 +212,7 @@ export function RoutineSettings() {
               </button>
             </div>
             {routines.length > 1 && (
-              <button type="button" className={remove.armed ? 'ghost delete-routine armed' : 'ghost delete-routine'} aria-live="polite" onClick={remove.trigger}>
+              <button type="button" className="danger" aria-live="polite" onClick={remove.trigger}>
                 {remove.armed ? 'Tocá de nuevo para borrar (las series registradas se conservan)' : `Borrar ${routineTitle(current.title)}`}
               </button>
             )}

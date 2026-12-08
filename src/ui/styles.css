@@ -257,8 +257,8 @@ button.row:active { background: var(--fill); transition-duration: 0s; } /* press
 .order-position { flex: none; min-width: 18px; font-size: var(--t-label); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-3); }
 .template-list .order-position + .template-name { margin-left: 6px; }
 .new-routine { display: flex; flex-direction: column; gap: 8px; }
-.delete-routine { align-self: center; color: var(--text-2); }
-.delete-routine.armed { color: var(--danger); }
+/* A form inside a section keeps the section rhythm between its field group and its actions. */
+.stack-form { display: flex; flex-direction: column; gap: 8px; }
 .text-input { width: 100%; min-height: 44px; padding: 0 12px; border-radius: var(--r-control); border: 0; background: var(--fill); }
 
 /* Last-resort error screen */
