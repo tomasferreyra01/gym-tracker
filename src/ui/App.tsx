@@ -50,7 +50,7 @@ export function App() {
     return (
       <>
         <NoticeBanner />
-        <p className="muted pad">Loading…</p>
+        <LoadingScreen />
       </>
     );
   }
@@ -70,8 +70,19 @@ function Gate({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
     <>
       <Ambient />
       <NoticeBanner />
-      {decision === 'loading' ? <p className="muted pad">Loading…</p> : <SignInScreen />}
+      {decision === 'loading' ? <LoadingScreen /> : <SignInScreen />}
     </>
+  );
+}
+
+/** The loading state is centered like the sign-in card, so the two never jump around. */
+function LoadingScreen() {
+  return (
+    <main className="signin">
+      <p className="muted signin-loading" role="status">
+        Loading…
+      </p>
+    </main>
   );
 }
 
