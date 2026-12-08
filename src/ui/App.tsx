@@ -119,7 +119,7 @@ function Shell({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
         <p className="brand">
           <LogIcon size={18} />
           <span>
-            Gym <span className="brand-light">Tracker</span>
+            Lif<span className="brand-light">track</span>
           </span>
         </p>
         <div {...pane('log')}>
