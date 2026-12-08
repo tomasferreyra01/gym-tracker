@@ -36,7 +36,7 @@ Out of scope: Strava (separate feature), syncing routines/weekly order/plans/pre
 - Forecast: T1 ~250, T2+T3 ~900 (with tests), T5 ~200.
 
 ## Tasks
-- [ ] T1 Schema: `supabase/migrations/0001_sets.sql` — `sets` table (user_id default `auth.uid()`, all SetEntry fields, `sync_seq` server stamp), RLS (own rows only), `push_sets(ops jsonb)` RPC (validation like `Code.gs`, LWW, tombstones, per-user advisory lock, returns applied/rejected/current), `pull_sets(since bigint)` RPC; explicit grants to `authenticated` only. Setup notes in README. Route: delegated (preparation read of Code.gs rules + new SQL).
+- [x] T1 Schema: `supabase/migrations/0001_sets.sql` — `sets` table (user_id default `auth.uid()`, all SetEntry fields, `sync_seq` server stamp), RLS (own rows only), `push_sets(ops jsonb)` RPC (validation like `Code.gs`, LWW, tombstones, per-user advisory lock, returns applied/rejected/current), `pull_sets(since bigint)` RPC; explicit grants to `authenticated` only. Setup notes in README. Route: delegated (preparation read of Code.gs rules + new SQL).
 - [ ] T2 Auth: `@supabase/supabase-js` client from `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY`; auth service (request code, verify code, sign out, session state); sign-in screen (email → code) and account section in Settings. Route: delegated (2+ non-trivial files).
 - [ ] T3 Sync on Supabase: generalize sync config to a session, Supabase gateway implementing `SyncGateway` (push/pull/ping via RPC, error mapping: no session/expired → permanent "sign in"), local owner check (adopt local data on first sign-in, wipe on sign-out/other user), CSP `connect-src`, tests with a fake gateway/client. Route: delegated, same writer as T2.
 - [ ] T4 Data migration: user signs in on liftrack.vercel.app after pulling history from the Sheet; first sign-in uploads it. Verify row counts Sheet vs Supabase.
@@ -45,10 +45,12 @@ Out of scope: Strava (separate feature), syncing routines/weekly order/plans/pre
 ## User actions needed
 - [x] Supabase project created (RLS auto-enable on, automatic API grants off).
 - [x] Publishable key provided.
-- [ ] Project URL.
-- [ ] Apply T1 SQL (SQL editor or CLI).
+- [x] Project URL: `https://jozqoosnyrvcxjtnxunl.supabase.co`.
+- [ ] Local `.env.local` (gitignored) with both values, for `npm run dev`.
+- [x] Apply T1 SQL: applied in SQL editor 2026-12-08; check query: table 1, RLS on, 1 policy, 6 functions, anon cannot execute push_sets, authenticated can.
 - [ ] Auth → Email: OTP template showing `{{ .Token }}`, code length 6; Site URL `https://liftrack.vercel.app`.
 - [ ] Vercel env vars `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`.
 
 ## Progress
 - 2026-12-08: decisions recorded (Vercel + Supabase, Liftrack, email 6-digit code). Sync layer mapped. Next: T1.
+- 2026-12-08 T1 written (route: delegated writer; trigger: preparation read of Code.gs + new SQL), commits 74973d6 (schema, RPCs, README setup) and 2f68d7e (ASCII digit class, `sets_to_json` stable). `npx tsc --noEmit` clean; `npm test -- --run` 18 files / 274 passed (unchanged code). SQL not executed locally (no Postgres). Independent read-only review (RDD off, tier high: security definer + RLS): no blocking defect; LWW, tombstones, rejected reasons, row shape and cursor match Code.gs/parseRemoteSet. Known divergences: integer-only timestamps, array `set` → reason `set`. Doubts: `sets_to_json` callable as RPC (pure, harmless); anonymous sign-ins would get `authenticated` (keep them disabled). T3 must send `since` as a number or omit it. Pending: apply in Supabase SQL editor and confirm it runs.
