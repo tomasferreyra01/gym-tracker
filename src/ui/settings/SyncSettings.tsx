@@ -1,18 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useServices, useSyncStatus } from '../services';
+import { RefreshIcon } from '../shared/icons';
+import { useNow } from '../shared/useNow';
 import { syncRowView } from './syncRow';
 
 /** How often the "hace 2 min" text refreshes while Settings is open. */
 const TICK_MS = 30_000;
-
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), TICK_MS);
-    return () => clearInterval(id);
-  }, []);
-  return now;
-}
 
 /**
  * Rows of the account group describing cloud sync: one tappable status row (tap = sync now), then
@@ -21,11 +14,12 @@ function useNow(): number {
 export function SyncRows() {
   const { sync } = useServices();
   const status = useSyncStatus();
-  const now = useNow();
+  const now = useNow(true, TICK_MS);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   const onSync = async () => {
+    if (busy || status.phase === 'syncing') return; // aria-disabled does not block clicks by itself
     setBusy(true);
     setMessage(null);
     try {
@@ -39,17 +33,33 @@ export function SyncRows() {
   };
 
   const view = syncRowView(status, now);
+  const inFlight = busy || status.phase === 'syncing';
   const absolute = status.lastSyncAt === undefined ? undefined : `Última sincronización: ${new Date(status.lastSyncAt).toLocaleString('es-AR')}`;
 
   return (
     <>
-      <button type="button" className="row sync-row" disabled={busy || view.disabled} onClick={onSync} title={absolute}>
+      <button
+        type="button"
+        className="row sync-row"
+        // aria-disabled (not disabled) while syncing: keeps focus and full-contrast text on every auto-sync
+        aria-disabled={inFlight || undefined}
+        disabled={view.disabled && status.phase !== 'syncing'}
+        onClick={onSync}
+        title={absolute}
+      >
         <span>Sincronización</span>
-        <span className="kv-value" aria-live="polite">
+        <span className="kv-value">
           {view.problem ? '⚠ ' : ''}
           {view.text}
         </span>
+        <span className="sync-row-icon">
+          <RefreshIcon size={18} />
+        </span>
       </button>
+      {/* Phase only: the relative time would be re-announced on every tick. */}
+      <span className="visually-hidden" role="status">
+        {view.announce}
+      </span>
       {status.pending > 0 && (
         <div className="kv">
           <span>Pendientes</span>

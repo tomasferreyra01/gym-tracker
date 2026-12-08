@@ -40,6 +40,12 @@ export const ChevronRightIcon = (p: Props) => (
   </Icon>
 );
 
+export const RefreshIcon = (p: Props) => (
+  <Icon {...p}>
+    <path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" />
+  </Icon>
+);
+
 export const ChevronDownIcon = (p: Props) => (
   <Icon {...p}>
     <path d="M6 9l6 6 6-6" />

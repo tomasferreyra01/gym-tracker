@@ -3,7 +3,7 @@ import { notices } from '../notices';
 import { useAccountState, useServices } from '../services';
 import { SyncRows } from './SyncSettings';
 
-/** Sign-out flow shared by its section: the unsynced-sets confirmation, busy and error state. */
+/** Sign-out flow of `SignOutSection`: the unsynced-sets confirmation, busy and error state. */
 function useSignOut() {
   const { account, sync } = useServices();
   const [busy, setBusy] = useState(false);
@@ -65,6 +65,12 @@ export function AccountSection() {
         <p className="section-note" role="status">
           {state.status === 'loading' ? 'Restaurando tu sesión…' : 'Estás sin conexión. Tu sesión se renueva cuando vuelvas a conectarte.'}
         </p>
+        {state.status === 'session-pending' && (
+          // The user is unknown until the session renews, but sync state (pending, rejected, errors) still matters.
+          <div className="group">
+            <SyncRows />
+          </div>
+        )}
       </section>
     );
   }
@@ -75,7 +81,7 @@ export function AccountSection() {
         <h2 className="section-label">Cuenta</h2>
         <div className="group">
           <div className="kv">
-            <span>Cuenta</span>
+            <span>Email</span>
             <span className="kv-value kv-email" title={state.user.email}>
               {state.user.email}
             </span>

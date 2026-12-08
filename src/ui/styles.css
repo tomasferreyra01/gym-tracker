@@ -220,6 +220,11 @@ button.row:active { background: var(--fill); transition-duration: 0s; } /* press
 .kv-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
 .sync-row { justify-content: space-between; gap: 16px; min-height: 44px; }
 .sync-row > span:first-child { flex: none; }
+.sync-row-icon { flex: none; display: grid; color: var(--text-2); }
+.sync-row[aria-disabled='true'] { cursor: default; }
+.sync-row[aria-disabled='true']:active { background: none; }
+.sync-row[aria-disabled='true'] .sync-row-icon { animation: spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .sync-row[aria-disabled='true'] .sync-row-icon { animation: none; } }
 .kv { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; min-height: 44px; padding: 11px var(--gap); }
 .kv dt { flex: none; }
 .kv dd { margin: 0; color: var(--text-2); text-align: right; overflow-wrap: anywhere; }
@@ -458,6 +463,7 @@ button.row:active { background: var(--fill); transition-duration: 0s; } /* press
 .sync-dot.error { background: var(--danger); }
 .sync-dot.syncing { background: var(--accent-2); animation: sync-pulse 1.2s ease-in-out infinite; }
 @keyframes sync-pulse { 50% { opacity: 0.3; } }
+@keyframes spin { to { transform: rotate(360deg); } }
 
 /* Settings */
 .field { display: flex; flex-direction: column; gap: 2px; padding: 10px var(--gap); }

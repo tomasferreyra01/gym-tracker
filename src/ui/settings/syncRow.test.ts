@@ -23,6 +23,13 @@ describe('syncRowView', () => {
     expect(view({ phase: 'syncing' })).toMatchObject({ text: 'Sincronizando…', disabled: true });
     expect(view({ phase: 'disabled' })).toMatchObject({ text: 'Iniciá sesión para respaldar tu entrenamiento', disabled: true });
   });
+  it('announces the phase without the relative time', () => {
+    expect(view({ lastSyncAt: now - 2 * 60_000 }).announce).toBe('Sincronizado');
+    expect(view({ phase: 'syncing' }).announce).toBe('Sincronizando');
+    expect(view({ phase: 'offline' }).announce).toBe('Sin conexión');
+    expect(view({ phase: 'error' }).announce).toBe('Error de sincronización');
+    expect(view({ phase: 'error', stopped: true }).announce).toBe('Sincronización en pausa');
+  });
   it('explains offline', () => {
     expect(view({ phase: 'offline' })).toMatchObject({ text: 'Sin conexión · se sincroniza al volver', disabled: false });
   });
