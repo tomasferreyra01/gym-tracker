@@ -3,8 +3,14 @@ import { AuthError, type AccountUser, type AuthGateway } from './ports';
 export type AccountState =
   /** this build has no backend: the app works, without accounts */
   | { status: 'unavailable' }
-  /** the stored session has not been read (or refreshed) yet */
+  /** the stored session has not been read yet */
   | { status: 'loading' }
+  /**
+   * A session is stored on this device but its refresh needs the network (offline with an expired
+   * token). The person is still signed in as far as this device knows: the app stays usable and the
+   * change listener reports the user once the refresh works.
+   */
+  | { status: 'session-pending' }
   | { status: 'signed-out' }
   | { status: 'signed-in'; user: AccountUser };
 
@@ -50,7 +56,11 @@ export function createAccountService(auth: AuthGateway, deps: AccountDeps = {}) 
         setUser(await auth.currentUser());
       } catch {
         // Offline with an expired token: the session is still stored, only its refresh is pending.
-        // The state stays 'loading' and the change listener reports the user once the refresh works.
+        // A stored session exists (no session would not have thrown): keep the app open, not gated.
+        if (state.status === 'loading') {
+          state = { status: 'session-pending' };
+          listeners.forEach((l) => l());
+        }
       }
       return state;
     },

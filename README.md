@@ -40,9 +40,10 @@ works offline.
 
 ## Accounts and sync
 
-The app works without an account. **Settings > Account**: enter your email, then the 6-digit code
+Sign-in is the first screen and is mandatory whenever Supabase is configured (without it, the app works
+without accounts, as in local dev). Enter your email, then the 6-digit code
 we send (typed in the app, never a link, so it also works in the installed PWA). Signing in uploads
-the history already on the device; signing out removes the account's sets from the device (you are
+the history already on the device; **Settings > Account** shows who is signed in and has sign out; signing out removes the account's sets from the device (you are
 warned first if some were not backed up yet). Signing in with a different account on the same
 device replaces the previous account's local data.
 

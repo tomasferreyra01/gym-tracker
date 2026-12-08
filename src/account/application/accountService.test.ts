@@ -64,11 +64,11 @@ describe('account state', () => {
     expect(await createAccountService(createFakeAuth()).start()).toEqual({ status: 'signed-out' });
   });
 
-  it('stays loading when the session cannot be read yet (offline refresh) and picks the user up later', async () => {
+  it('reports a pending session when it cannot be read yet (offline refresh) and picks the user up later', async () => {
     const auth = createFakeAuth(ANA);
     auth.currentUserFails = true;
     const account = createAccountService(auth);
-    expect(await account.start()).toEqual({ status: 'loading' });
+    expect(await account.start()).toEqual({ status: 'session-pending' });
     auth.setUser(ANA);
     expect(account.getState()).toEqual({ status: 'signed-in', user: ANA });
   });

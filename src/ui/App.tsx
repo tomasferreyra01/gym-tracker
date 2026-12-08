@@ -2,11 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LogScreen } from './log/LogScreen';
 import { ProgressScreen } from './progress/ProgressScreen';
 import { notices, useNotice } from './notices';
-import { attachSyncTriggers, createServices, ServicesContext, useSyncStatus, type Services } from './services';
+import { attachSyncTriggers, createServices, ServicesContext, useAccountState, useSyncStatus, type Services } from './services';
+import { gateDecision } from '../account/application/gate';
+import { SignInScreen } from './auth/SignInScreen';
 import { RestTimerPill } from './rest/RestTimerPill';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { HistoryScreen } from './history/HistoryScreen';
-import { LogIcon } from './shared/icons';
+import { Brand } from './shared/Brand';
 import { SyncIndicator } from './shared/SyncIndicator';
 import { TabBar, type Tab } from './TabBar';
 
@@ -55,8 +57,32 @@ export function App() {
 
   return (
     <ServicesContext.Provider value={services}>
-      <Shell tab={tab} onTab={setTab} />
+      <Gate tab={tab} onTab={setTab} />
     </ServicesContext.Provider>
+  );
+}
+
+/** Sign-in comes first: with accounts available, nothing but the sign-in screen shows until there is a session. */
+function Gate({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
+  const decision = gateDecision(useAccountState());
+  if (decision === 'open') return <Shell tab={tab} onTab={onTab} />;
+  return (
+    <>
+      <Ambient />
+      <NoticeBanner />
+      {decision === 'loading' ? <p className="muted pad">Loading…</p> : <SignInScreen />}
+    </>
+  );
+}
+
+/** Soft accent glow drifting behind everything; cards are tinted glass over it. */
+function Ambient() {
+  return (
+    <div className="ambient" aria-hidden="true">
+      <span />
+      <span />
+      <span />
+    </div>
   );
 }
 
@@ -108,20 +134,10 @@ function Shell({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
 
   return (
     <>
-      {/* Soft accent glow drifting behind everything; cards are tinted glass over it. */}
-      <div className="ambient" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </div>
+      <Ambient />
       <NoticeBanner />
       <main>
-        <p className="brand">
-          <LogIcon size={18} />
-          <span>
-            Lif<span className="brand-light">track</span>
-          </span>
-        </p>
+        <Brand />
         <div {...pane('log')}>
           <LogScreen {...data('log')} />
         </div>
