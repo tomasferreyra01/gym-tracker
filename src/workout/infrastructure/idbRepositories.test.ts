@@ -275,8 +275,8 @@ describe('schema upgrade and sync state', () => {
 
     it('adoptLocalData claims the stored sets for the owner and queues every one of them, tombstones included', async () => {
       await seed();
-      await ports.syncState.adoptLocalData('u2');
-      expect(await ports.syncState.load()).toEqual({ owner: 'u2' });
+      await ports.syncState.adoptLocalData({ id: 'u2', email: 'u2@example.com' });
+      expect(await ports.syncState.load()).toEqual({ owner: 'u2', ownerEmail: 'u2@example.com' });
       expect((await ports.outbox.listPending()).map((e) => e.id).sort()).toEqual(['a', 'b']);
       expect(await ports.sets.listAll(true)).toHaveLength(2);
     });
@@ -284,17 +284,18 @@ describe('schema upgrade and sync state', () => {
     it('replaceOwner wipes sets, outbox, plans and bookkeeping for the new owner and keeps device settings', async () => {
       await seed();
       await ports.sets.save(makeSet({ id: 'queued' }));
-      await ports.syncState.replaceOwner('u2');
+      await ports.syncState.replaceOwner({ id: 'u2', email: 'u2@example.com' }, 2); // one queued, one refused (OWNED.rejected)
       expect(await ports.sets.listAll(true)).toEqual([]);
       expect(await ports.outbox.count()).toBe(0);
       expect(await ports.plans.get('2026-01-05', 'push')).toBeUndefined();
-      expect(await ports.syncState.load()).toEqual({ owner: 'u2' });
+      expect(await ports.syncState.load()).toEqual({ owner: 'u2', ownerEmail: 'u2@example.com' });
       await settingsKept();
     });
 
     it('clearAccountData wipes the same data and leaves no owner', async () => {
       await seed();
-      await ports.syncState.clearAccountData();
+      await ports.sets.save(makeSet({ id: 'queued' }));
+      await ports.syncState.clearAccountData(2);
       expect(await ports.sets.listAll(true)).toEqual([]);
       expect(await ports.outbox.count()).toBe(0);
       expect(await ports.plans.get('2026-01-05', 'push')).toBeUndefined();
@@ -302,10 +303,28 @@ describe('schema upgrade and sync state', () => {
       await settingsKept();
     });
 
+    it.each(['replaceOwner', 'clearAccountData'] as const)('%s changes nothing when more sets are unsynced than were agreed to', async (method) => {
+      await seed();
+      await ports.sets.save(makeSet({ id: 'queued-1' })); // waiting in the outbox
+      await ports.syncState.save({ ...OWNED, rejected: { x: 'weight' } }); // and one refused by the server
+      const wipe = (allowed?: number) =>
+        method === 'replaceOwner' ? ports.syncState.replaceOwner({ id: 'u2', email: 'u2@example.com' }, allowed) : ports.syncState.clearAccountData(allowed);
+
+      await expect(wipe()).rejects.toMatchObject({ name: 'UnsyncedDataError', count: 2 });
+      await expect(wipe(1)).rejects.toMatchObject({ name: 'UnsyncedDataError', count: 2 });
+      expect(await ports.sets.listAll(true)).toHaveLength(3);
+      expect(await ports.outbox.count()).toBe(1);
+      expect(await ports.plans.get('2026-01-05', 'push')).toBeDefined();
+      expect(await ports.syncState.load()).toEqual({ ...OWNED, rejected: { x: 'weight' } });
+
+      await wipe(2);
+      expect(await ports.sets.listAll(true)).toEqual([]);
+    });
+
     it('keeps the outbox counter growing across a wipe, so a stale entry can never look newer than a fresh one', async () => {
       await ports.sets.save(makeSet({ id: 'a' }));
       const [before] = await ports.outbox.listPending();
-      await ports.syncState.clearAccountData();
+      await ports.syncState.clearAccountData(1);
       await ports.sets.save(makeSet({ id: 'a' }));
       const [after] = await ports.outbox.listPending();
       expect(after.seq).toBeGreaterThan(before.seq);

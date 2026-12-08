@@ -12,6 +12,11 @@ export interface RpcClient {
   rpc(fn: string, args?: Record<string, unknown>): PromiseLike<{ data: unknown; error: RpcError | null; status: number }>;
 }
 
+/** The slice of `SupabaseClient['auth']` used to renew the session before giving up on it. */
+export interface SessionRefresher {
+  refreshSession(): Promise<{ data: { session: unknown }; error: { name?: string; status?: number; message?: string } | null }>;
+}
+
 const SIGN_IN_AGAIN = 'Sign in again to keep syncing';
 const NOT_CONFIRMED = 'Sync was not confirmed by the server';
 
@@ -32,13 +37,40 @@ function toSyncError(error: RpcError, status: number): SyncError {
   return new SyncError(message, true);
 }
 
-/** Runs one RPC and returns its JSON object, or throws a `SyncError`. */
-async function call(client: RpcClient, fn: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
-  let response: Awaited<ReturnType<RpcClient['rpc']>>;
+/**
+ * Forces a token refresh. A refresh that cannot reach the server is transient; one the server
+ * refuses (revoked or unknown refresh token) means the session is really over.
+ */
+async function refresh(auth: SessionRefresher): Promise<void> {
+  let result: Awaited<ReturnType<SessionRefresher['refreshSession']>>;
   try {
-    response = await client.rpc(fn, args);
+    result = await auth.refreshSession();
   } catch (e) {
     throw new SyncError(`Network error (${e instanceof Error ? e.message : String(e)})`);
+  }
+  const { error } = result;
+  if (error && (error.name === 'AuthRetryableFetchError' || error.status === 0)) throw new SyncError(`Network error (${error.message ?? 'offline'})`);
+  if (error || !result.data.session) throw new SyncError(SIGN_IN_AGAIN, true);
+}
+
+async function rpc(client: RpcClient, fn: string, args: Record<string, unknown>) {
+  try {
+    return await client.rpc(fn, args);
+  } catch (e) {
+    throw new SyncError(`Network error (${e instanceof Error ? e.message : String(e)})`);
+  }
+}
+
+/**
+ * Runs one RPC and returns its JSON object, or throws a `SyncError`. A rejected session gets one
+ * forced refresh and one retry first: the client falls back to the anonymous key when a refresh
+ * hiccups, which looks exactly like a signed-out caller.
+ */
+async function call(client: RpcClient, auth: SessionRefresher | undefined, fn: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  let response = await rpc(client, fn, args);
+  if (response.error && auth && isSessionError(response.error, response.status)) {
+    await refresh(auth);
+    response = await rpc(client, fn, args);
   }
   if (response.error) throw toSyncError(response.error, response.status);
   const body = response.data;
@@ -58,22 +90,22 @@ function sinceArg(since: string | undefined): Record<string, number> {
  * supabase/migrations/0001_sets.sql. Who the user is comes from the client's session, never from
  * anything the app sends.
  */
-export function createSupabaseSyncGateway(client: RpcClient): SyncGateway {
+export function createSupabaseSyncGateway(client: RpcClient, auth?: SessionRefresher): SyncGateway {
   return {
     async push(ops: SyncOp[]): Promise<PushResult> {
-      const body = await call(client, 'push_sets', { ops });
+      const body = await call(client, auth, 'push_sets', { ops });
       // `applied` is the receipt: without it the server did not say it processed the batch.
       if (typeof body.applied !== 'number') throw new SyncError(NOT_CONFIRMED);
       return { current: parseSets(body.current).sets, rejected: parseRejected(body.rejected) };
     },
     async pull(since?: string): Promise<PullResult> {
-      const body = await call(client, 'pull_sets', sinceArg(since));
+      const body = await call(client, auth, 'pull_sets', sinceArg(since));
       if (!Array.isArray(body.sets)) throw new SyncError(NOT_CONFIRMED);
       return { ...parseSets(body.sets), ...(typeof body.cursor === 'string' && body.cursor ? { cursor: body.cursor } : {}) };
     },
     async ping(): Promise<void> {
       // A pull past every stamp: it checks the session and the RPC without moving any data.
-      await call(client, 'pull_sets', { since: Number.MAX_SAFE_INTEGER });
+      await call(client, auth, 'pull_sets', { since: Number.MAX_SAFE_INTEGER });
     },
   };
 }

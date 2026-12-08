@@ -17,9 +17,13 @@ const LABELS: Record<SyncBadge, string> = {
   error: 'Sync error',
 };
 
+/** A permanent error pauses automatic syncs: say so, since nothing will retry by itself. */
+const STOPPED_LABEL = 'Sync paused: open Settings to fix it';
+
 /** Small coloured dot; the text is exposed to assistive tech and as a tooltip. */
 export function SyncIndicator({ status }: { status: SyncStatus }) {
   const badge = syncBadge(status);
   if (!badge) return null;
-  return <span className={`sync-dot ${badge}`} role="status" aria-label={LABELS[badge]} title={LABELS[badge]} />;
+  const label = badge === 'error' && status.stopped ? STOPPED_LABEL : LABELS[badge];
+  return <span className={`sync-dot ${badge}`} role="status" aria-label={label} title={label} />;
 }

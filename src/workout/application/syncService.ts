@@ -1,4 +1,4 @@
-import { SyncError, type Ports, type SyncGateway, type SyncIdentity, type SyncOp, type SyncState } from './ports';
+import { SyncError, UnsyncedDataError, type Ports, type SyncGateway, type SyncIdentity, type SyncOp, type SyncState } from './ports';
 
 export type SyncPhase =
   /** signed out: nothing to sync with; logging keeps working on this device */
@@ -84,6 +84,8 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, identi
   /** account changes waiting for the queue; a running sync stops looping to let them in */
   let reconfiguring = 0;
   let queue: Promise<unknown> = Promise.resolve();
+  /** how many unsynced sets the user agreed to lose when another account signs in (see allowDiscard) */
+  let discardAllowance = 0;
 
   /** Runs `work` after everything queued before it has finished (successfully or not). */
   function exclusive<T>(work: () => Promise<T>): Promise<T> {
@@ -179,14 +181,26 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, identi
    * Makes the local sets the signed-in account's. Returns the bookkeeping to sync with.
    * - no owner yet: the device's history is adopted and queued, so it uploads;
    * - same owner: nothing to do;
-   * - another owner: their data is wiped first and the next pull starts from scratch.
+   * - another owner: their data is wiped first and the next pull starts from scratch, but never
+   *   while it holds sets that were not uploaded, unless the user agreed to lose that many.
    */
-  async function claimLocalData(state: SyncState, userId: string): Promise<SyncState> {
-    if (state.owner === userId) return state;
+  async function claimLocalData(state: SyncState, user: { id: string; email: string }): Promise<SyncState> {
+    if (state.owner === user.id) {
+      if (state.ownerEmail === user.email) return state;
+      const renamed = { ...state, ownerEmail: user.email };
+      await ports.syncState.save(renamed);
+      return renamed;
+    }
     if (state.owner === undefined) {
-      await ports.syncState.adoptLocalData(userId);
+      await ports.syncState.adoptLocalData(user);
     } else {
-      await ports.syncState.replaceOwner(userId);
+      try {
+        await ports.syncState.replaceOwner(user, discardAllowance);
+      } catch (e) {
+        if (!(e instanceof UnsyncedDataError)) throw e;
+        throw new SyncError(`This device has unsynced sets from ${state.ownerEmail ?? 'another account'}. Sign in with that account to upload them.`, true);
+      }
+      discardAllowance = 0;
       setStatus({ dataVersion: status.dataVersion + 1 });
     }
     failures = 0;
@@ -197,12 +211,13 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, identi
   /** One push+pull attempt. Never throws; the outcome lands in `status`. Returns true to allow a follow-up run. */
   async function runOnce(): Promise<boolean> {
     try {
-      const userId = await identity.userId();
-      if (!userId) {
+      const user = await identity.user();
+      if (!user) {
         setStatus({ phase: 'disabled', pending: await ports.outbox.count(), lastError: undefined, stopped: false });
-        return false;
+        // True: a sign-in that asked for a sync while this run was reading "signed out" gets its run.
+        return true;
       }
-      const state = await claimLocalData(await ports.syncState.load(), userId);
+      const state = await claimLocalData(await ports.syncState.load(), user);
       const pending = await ports.outbox.count();
       if (!isOnline()) {
         setStatus({ phase: 'offline', pending });
@@ -281,7 +296,7 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, identi
     /** Load persisted status and run a first sync (app start). */
     async start(): Promise<SyncStatus> {
       const state = await ports.syncState.load();
-      const signedIn = await identity.userId().then(Boolean, () => true); // unknown (offline refresh): the run below decides
+      const signedIn = await identity.user().then(Boolean, () => true); // unknown (offline refresh): the run below decides
       setStatus({
         phase: signedIn ? 'idle' : 'disabled',
         pending: await ports.outbox.count(),
@@ -304,17 +319,41 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, identi
       requestSync();
     },
 
+    /** Sets that exist only on this device (outbox plus refused by the server) and whose they are. */
+    async unsynced(): Promise<{ count: number; ownerEmail?: string }> {
+      const state = await ports.syncState.load();
+      return { count: (await ports.outbox.count()) + Object.keys(state.rejected ?? {}).length, ownerEmail: state.ownerEmail };
+    },
+    /**
+     * The user agreed to lose up to `count` unsynced sets if the next sign-in is another account.
+     * Without it such a sign-in is refused and the sets are kept. 0 withdraws the agreement.
+     */
+    allowDiscard(count: number) {
+      discardAllowance = count;
+    },
     /**
      * Sign-out: the account's data leaves this device (sets, outbox, plans, bookkeeping) and sync goes
      * back to 'disabled'. Call it after the session ended, so no run can refill what is cleared here.
      * Waits for a sync in progress and runs before any sync requested after this call.
      */
-    detachAccount(): Promise<void> {
+    detachAccount(allowedUnsynced = 0): Promise<void> {
       reconfiguring += 1;
       cancelTimers();
       return exclusive(async () => {
         try {
-          await ports.syncState.clearAccountData();
+          try {
+            await ports.syncState.clearAccountData(allowedUnsynced);
+          } catch (e) {
+            // More unsynced sets than the user confirmed (logged since): keep them all.
+            if (e instanceof UnsyncedDataError) {
+              setStatus({ phase: 'disabled', pending: await ports.outbox.count(), stopped: false });
+              throw new SyncError(
+                `${e.count} unsynced ${e.count === 1 ? 'set was' : 'sets were'} kept on this device, more than you confirmed. Sign in with the same account to upload them.`,
+                true,
+              );
+            }
+            throw e;
+          }
           failures = 0;
           stopped = false;
           setStatus({

@@ -152,14 +152,27 @@ export interface SyncGateway {
 
 /** Who is signed in. Sync is on exactly while there is a user. */
 export interface SyncIdentity {
-  /** Id of the signed-in user, undefined when signed out. Rejects when that cannot be told right now. */
-  userId(): Promise<string | undefined>;
+  /** The signed-in user, undefined when signed out. Rejects when that cannot be told right now. */
+  user(): Promise<{ id: string; email: string } | undefined>;
+}
+
+/**
+ * Wiping account data was refused because the device holds more unsynced sets (pending in the
+ * outbox or refused by the server) than the user agreed to lose. Nothing was changed.
+ */
+export class UnsyncedDataError extends Error {
+  constructor(readonly count: number) {
+    super(`${count} unsynced ${count === 1 ? 'set' : 'sets'} would be lost`);
+    this.name = 'UnsyncedDataError';
+  }
 }
 
 /** Sync bookkeeping, kept on the device. */
 export interface SyncState {
   /** Id of the account whose data the local sets are. Unset until a first sign-in claims them. */
   owner?: string;
+  /** Email of the owner, to tell the person whose sets these are. */
+  ownerEmail?: string;
   cursor?: string;
   lastSyncAt?: number;
   lastError?: string;
@@ -177,17 +190,20 @@ export interface SyncStateRepository {
    * Atomically stores `{ owner }` with every piece of old bookkeeping dropped and queues every
    * stored set (tombstones included) so the account receives the full history.
    */
-  adoptLocalData(owner: string): Promise<void>;
+  adoptLocalData(owner: { id: string; email: string }): Promise<void>;
   /**
    * A different person signs in: atomically wipes sets, outbox, plans and sync bookkeeping (they
-   * belong to the previous owner) and stores `{ owner }`, so the next sync pulls from scratch.
+   * belong to the previous owner) and stores the new owner, so the next sync pulls from scratch.
+   * The unsynced sets (outbox entries plus refused sets) are counted inside the same transaction;
+   * if there are more than `allowedUnsynced` it throws `UnsyncedDataError` and changes nothing.
    */
-  replaceOwner(owner: string): Promise<void>;
+  replaceOwner(owner: { id: string; email: string }, allowedUnsynced?: number): Promise<void>;
   /**
    * Sign-out: atomically wipes sets, outbox, plans and sync bookkeeping, leaving no owner. Routines,
-   * weekly order and exercise prefs are device settings and stay.
+   * weekly order and exercise prefs are device settings and stay. Same unsynced guard as
+   * `replaceOwner`.
    */
-  clearAccountData(): Promise<void>;
+  clearAccountData(allowedUnsynced?: number): Promise<void>;
 }
 
 export interface Ports {

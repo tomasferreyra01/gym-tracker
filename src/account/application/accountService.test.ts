@@ -145,6 +145,28 @@ describe('sign-out', () => {
     expect(account.getState()).toEqual({ status: 'signed-out' });
   });
 
+  it('passes the number of unsynced sets the user confirmed losing', async () => {
+    const onSignedOut = vi.fn(async (_confirmed: number) => undefined);
+    const account = createAccountService(createFakeAuth(ANA), { onSignedOut });
+    await account.start();
+    await account.signOut(3);
+    expect(onSignedOut).toHaveBeenCalledWith(3);
+  });
+
+  it('still clears local data when the server call failed but the local session is already gone', async () => {
+    const auth = createFakeAuth(ANA);
+    auth.signOut = async () => {
+      auth.setUser(undefined);
+      throw new AuthError('Could not reach the server.', 'network');
+    };
+    const onSignedOut = vi.fn(async (_confirmed: number) => undefined);
+    const account = createAccountService(auth, { onSignedOut });
+    await account.start();
+    await account.signOut();
+    expect(onSignedOut).toHaveBeenCalledOnce();
+    expect(account.getState()).toEqual({ status: 'signed-out' });
+  });
+
   it('keeps local data when the session could not be ended', async () => {
     const auth = createFakeAuth(ANA);
     auth.signOut = async () => {

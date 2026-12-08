@@ -7,7 +7,7 @@ import { useAccountState, useServices } from '../services';
  * an account only turns on cloud backup.
  */
 export function AccountSettings() {
-  const { account, ports } = useServices();
+  const { account, sync } = useServices();
   const state = useAccountState();
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
@@ -17,6 +17,8 @@ export function AccountSettings() {
   const [notice, setNotice] = useState<string | null>(null);
   /** sets not uploaded yet, while waiting for the second confirmation of a sign-out */
   const [unsynced, setUnsynced] = useState<number | null>(null);
+  /** unsynced sets of a different account found on this device, while waiting for the confirmation to delete them */
+  const [discard, setDiscard] = useState<{ count: number; email: string } | null>(null);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -31,9 +33,20 @@ export function AccountSettings() {
     }
   };
 
-  const send = (resend: boolean) =>
+  const send = (resend: boolean, confirmedDiscard = false) =>
     run(async () => {
+      if (!resend && !confirmedDiscard) {
+        // Another account signing in replaces this device's data, and sets that never reached the
+        // previous account would go with it: say so before sending the code.
+        const { count, ownerEmail } = await sync.unsynced();
+        if (ownerEmail && count > 0 && ownerEmail.toLowerCase() !== email.trim().toLowerCase()) {
+          setDiscard({ count, email: ownerEmail });
+          return;
+        }
+      }
+      if (confirmedDiscard && discard) sync.allowDiscard(discard.count);
       await account.requestCode(email);
+      setDiscard(null);
       setStep('code');
       if (resend) setNotice('A new code is on its way.');
     });
@@ -54,10 +67,10 @@ export function AccountSettings() {
   // would be lost with them, so those need a second, explicit confirmation.
   const signOut = (confirmed: boolean) =>
     run(async () => {
-      const pending = await ports.outbox.count();
-      if (pending > 0 && !confirmed) return setUnsynced(pending);
+      const { count } = await sync.unsynced(); // waiting to upload plus refused by the server
+      if (count > 0 && !confirmed) return setUnsynced(count);
       setUnsynced(null);
-      await account.signOut();
+      await account.signOut(count);
     });
 
   if (state.status === 'unavailable') {
@@ -159,9 +172,26 @@ export function AccountSettings() {
           )}
         </div>
         {step === 'email' ? (
-          <button type="submit" className="primary sync-save" disabled={busy || email.trim() === ''}>
-            Send code
-          </button>
+          discard ? (
+            <>
+              <p className="muted sync-message sync-error" role="alert">
+                This device has {discard.count} unsynced {discard.count === 1 ? 'set' : 'sets'} from {discard.email}. Signing in as someone else deletes{' '}
+                {discard.count === 1 ? 'it' : 'them'}. To keep {discard.count === 1 ? 'it' : 'them'}, sign in as {discard.email} instead.
+              </p>
+              <div className="form-actions">
+                <button type="button" className="secondary" disabled={busy} onClick={() => setDiscard(null)}>
+                  Cancel
+                </button>
+                <button type="button" className="danger" disabled={busy} onClick={() => void send(false, true)}>
+                  Delete {discard.count} unsynced {discard.count === 1 ? 'set' : 'sets'} and continue
+                </button>
+              </div>
+            </>
+          ) : (
+            <button type="submit" className="primary sync-save" disabled={busy || email.trim() === ''}>
+              Send code
+            </button>
+          )
         ) : (
           <>
             <button type="submit" className="primary sync-save" disabled={busy || code.length !== 6}>
@@ -178,6 +208,8 @@ export function AccountSettings() {
                 onClick={() => {
                   setStep('email');
                   setCode('');
+                  setDiscard(null);
+                  sync.allowDiscard(0);
                   setError(null);
                   setNotice(null);
                 }}

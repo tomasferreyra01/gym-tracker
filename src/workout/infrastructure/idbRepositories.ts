@@ -10,6 +10,7 @@ import type {
   TemplateRepository,
   WeeklyOrderRepository,
 } from '../application/ports';
+import { UnsyncedDataError } from '../application/ports';
 import { DEFAULT_ROUTINES } from '../domain/defaults';
 import { DEFAULT_WEEKLY_ORDER, normalizeOrder, orderFromSchedule } from '../domain/weeklyOrder';
 import type { Routine, SetEntry } from '../domain/types';
@@ -276,6 +277,12 @@ export function createPlanRepository(open: DbSource): SessionPlanRepository {
 /** Transaction over everything that belongs to an account, device settings excluded. */
 const accountTx = (db: Db) => db.transaction(['sets', 'outbox', 'plans', 'meta'], 'readwrite');
 
+/** Sets that exist only on this device: waiting in the outbox or refused by the server. Counted inside `tx`. */
+async function unsyncedCount(tx: ReturnType<typeof accountTx>): Promise<number> {
+  const state = (await tx.objectStore('meta').get(META_SYNC)) as SyncState | undefined;
+  return (await tx.objectStore('outbox').count()) + Object.keys(state?.rejected ?? {}).length;
+}
+
 /** Empties the account's data inside `tx`. The outbox counter in `meta` is kept: it only ever grows. */
 async function wipeAccountData(tx: ReturnType<typeof accountTx>): Promise<void> {
   await Promise.all([tx.objectStore('sets').clear(), tx.objectStore('outbox').clear(), tx.objectStore('plans').clear(), tx.objectStore('meta').delete(META_SYNC)]);
@@ -289,18 +296,23 @@ export function createSyncStateRepository(open: DbSource): SyncStateRepository {
     },
     async adoptLocalData(owner) {
       const tx = writeTx(await open());
-      await tx.objectStore('meta').put({ owner }, META_SYNC);
+      await tx.objectStore('meta').put({ owner: owner.id, ownerEmail: owner.email }, META_SYNC);
       await enqueue(tx, await tx.objectStore('sets').getAllKeys());
       await tx.done;
     },
-    async replaceOwner(owner) {
+    async replaceOwner(owner, allowedUnsynced = 0) {
       const tx = accountTx(await open());
+      // Checked in the transaction that wipes: a set saved after the caller looked cannot slip through.
+      const unsynced = await unsyncedCount(tx);
+      if (unsynced > allowedUnsynced) throw new UnsyncedDataError(unsynced);
       await wipeAccountData(tx);
-      await tx.objectStore('meta').put({ owner }, META_SYNC);
+      await tx.objectStore('meta').put({ owner: owner.id, ownerEmail: owner.email }, META_SYNC);
       await tx.done;
     },
-    async clearAccountData() {
+    async clearAccountData(allowedUnsynced = 0) {
       const tx = accountTx(await open());
+      const unsynced = await unsyncedCount(tx);
+      if (unsynced > allowedUnsynced) throw new UnsyncedDataError(unsynced);
       await wipeAccountData(tx);
       await tx.done;
     },

@@ -9,8 +9,11 @@ export type AccountState =
   | { status: 'signed-in'; user: AccountUser };
 
 export interface AccountDeps {
-  /** Runs after the session ended on this device (the composition root clears the account's local data here). */
-  onSignedOut?: () => Promise<void>;
+  /**
+   * Runs after the session ended on this device (the composition root clears the account's local
+   * data here). `confirmedUnsynced` is how many unsynced sets the user agreed to lose.
+   */
+  onSignedOut?: (confirmedUnsynced: number) => Promise<void>;
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -70,10 +73,16 @@ export function createAccountService(auth: AuthGateway, deps: AccountDeps = {}) 
     },
 
     /** Ends the session first, then clears local account data: a sync can never refill what was just cleared. */
-    async signOut(): Promise<void> {
-      await auth.signOut();
+    async signOut(confirmedUnsynced = 0): Promise<void> {
+      try {
+        await auth.signOut();
+      } catch (e) {
+        // The server call can fail after the local session is already gone: that is signed out too.
+        const gone = await auth.currentUser().then((u) => !u, () => false);
+        if (!gone) throw e;
+      }
       setUser(undefined);
-      await deps.onSignedOut?.();
+      await deps.onSignedOut?.(confirmedUnsynced);
     },
   };
 }

@@ -64,12 +64,12 @@ export async function createServices(): Promise<Services> {
   const auth = supabase ? createSupabaseAuthGateway(supabase.auth) : unavailableAuthGateway;
   const sync = createSyncService(
     base,
-    supabase ? createSupabaseSyncGateway({ rpc: (fn, args) => supabase.rpc(fn, args) }) : unavailableSyncGateway,
-    { userId: async () => (await auth.currentUser())?.id },
+    supabase ? createSupabaseSyncGateway({ rpc: (fn, args) => supabase.rpc(fn, args) }, supabase.auth) : unavailableSyncGateway,
+    { user: () => auth.currentUser() },
     { isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false },
   );
   // Signing out clears the account's data from this device (after the session has ended).
-  const account = createAccountService(auth, { onSignedOut: () => sync.detachAccount() });
+  const account = createAccountService(auth, { onSignedOut: (confirmed) => sync.detachAccount(confirmed) });
   // Signing in (or another user, or a lost session) is an explicit sync request: it also lifts a pause.
   account.subscribe(() => void sync.syncNow());
   const ports: Ports = { ...base, sets: withSyncTrigger(base.sets, () => void sync.notifyLocalChange()) };

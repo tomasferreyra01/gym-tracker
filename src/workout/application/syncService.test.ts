@@ -77,7 +77,16 @@ let clock = 1000;
 let online = true;
 /** the signed-in user; undefined = signed out */
 let userId: string | undefined;
-const identity = { userId: async () => userId };
+/** lets a test hold `identity.user()` while it is "reading the session" */
+let identityGate: Promise<void> | null = null;
+const emailOf = (id: string) => `${id}@example.com`;
+const identity = {
+  user: async () => {
+    const id = userId;
+    await identityGate;
+    return id ? { id, email: emailOf(id) } : undefined;
+  },
+};
 let timers: { fn: () => void; ms: number; cancelled: boolean }[] = [];
 
 beforeEach(async () => {
@@ -344,7 +353,7 @@ describe('account ownership', () => {
     expect([...gateway.remote.keys()].sort()).toEqual(['a', 'b']);
     expect(gateway.remote.get('b')).toMatchObject({ deleted: true });
     expect(gateway.pulls).toEqual([undefined]);
-    expect((await ports.syncState.load()).owner).toBe('u1');
+    expect(await ports.syncState.load()).toMatchObject({ owner: 'u1', ownerEmail: 'u1@example.com' });
   });
 
   it('adopts a legacy Sheet configuration without keeping its URL, token or cursor', async () => {
@@ -405,6 +414,7 @@ describe('account ownership', () => {
     expect(sync.getStatus()).toMatchObject({ ignoredRows: 2, rejectedSets: 1 });
     gateway.remote.clear();
     userId = 'u2';
+    sync.allowDiscard(1); // the refused set is unsynced data: the user agreed to lose it
     const status = await sync.syncNow();
     expect(status).toMatchObject({ ignoredRows: 0, rejectedSets: 0, phase: 'idle' });
     expect((await ports.syncState.load()).rejected).toBeUndefined();
@@ -418,7 +428,7 @@ describe('account ownership', () => {
     userId = undefined;
     const before = sync.getStatus().dataVersion;
 
-    await sync.detachAccount();
+    await sync.detachAccount(1); // the user confirmed losing the one unsynced set
 
     expect(await ports.sets.listAll(true)).toEqual([]);
     expect(await ports.outbox.count()).toBe(0);
@@ -454,4 +464,103 @@ describe('account ownership', () => {
     expect(await ports.sets.listAll(true)).toEqual([]);
     expect(sync.getStatus().phase).toBe('disabled');
   });
+
+  describe('unsynced sets are never wiped silently', () => {
+    /** u1's session expired, they logged offline, then someone else signs in. */
+    async function expiredThenOtherAccount() {
+      await ports.sets.save(makeSet({ id: 'synced' }));
+      await sync.syncNow();
+      userId = undefined;
+      await ports.sets.save(makeSet({ id: 'offline-1' }));
+      await ports.sets.save(makeSet({ id: 'offline-2' }));
+      userId = 'u2';
+      gateway.remote.clear();
+      gateway.pushes.length = 0;
+    }
+
+    it('refuses to replace the owner while sets are waiting to upload, and keeps everything', async () => {
+      await expiredThenOtherAccount();
+      const status = await sync.syncNow();
+      expect(status).toMatchObject({
+        phase: 'error',
+        stopped: true,
+        pending: 2,
+        lastError: 'This device has unsynced sets from u1@example.com. Sign in with that account to upload them.',
+      });
+      expect(await ids()).toEqual(['offline-1', 'offline-2', 'synced']);
+      expect(await ports.syncState.load()).toMatchObject({ owner: 'u1', ownerEmail: 'u1@example.com' });
+      expect(gateway.pushes).toEqual([]); // and nothing of u1's reaches u2's account
+    });
+
+    it('also counts sets the server refused, which are not in the outbox any more', async () => {
+      await ports.sets.save(makeSet({ id: 'bad' }));
+      gateway.rejectNext = [{ id: 'bad', reason: 'weight' }];
+      await sync.syncNow();
+      expect(await ports.outbox.count()).toBe(0);
+      userId = 'u2';
+      expect(await sync.syncNow()).toMatchObject({ phase: 'error', stopped: true });
+      expect(await ids()).toEqual(['bad']);
+    });
+
+    it('wipes once the user agreed to lose that many, and the agreement is used up', async () => {
+      await expiredThenOtherAccount();
+      sync.allowDiscard(2);
+      expect(await sync.syncNow()).toMatchObject({ phase: 'idle', pending: 0 });
+      expect(await ids()).toEqual([]);
+      expect(await ports.syncState.load()).toMatchObject({ owner: 'u2', ownerEmail: 'u2@example.com' });
+    });
+
+    it('refuses when more sets piled up than the user agreed to lose', async () => {
+      await expiredThenOtherAccount();
+      sync.allowDiscard(1);
+      expect(await sync.syncNow()).toMatchObject({ phase: 'error', stopped: true });
+      expect(await ids()).toEqual(['offline-1', 'offline-2', 'synced']);
+    });
+
+    it('lets the original account sign back in and upload them', async () => {
+      await expiredThenOtherAccount();
+      await sync.syncNow(); // refused for u2
+      userId = 'u1';
+      expect(await sync.syncNow()).toMatchObject({ phase: 'idle', pending: 0 });
+      expect([...gateway.remote.keys()].sort()).toEqual(['offline-1', 'offline-2']);
+    });
+
+    it('reports what is unsynced and whose it is', async () => {
+      await sync.syncNow();
+      await ports.sets.save(makeSet({ id: 'a' }));
+      await ports.syncState.save({ ...(await ports.syncState.load()), rejected: { x: 'weight' } });
+      expect(await sync.unsynced()).toEqual({ count: 2, ownerEmail: 'u1@example.com' });
+    });
+
+    it('refuses the sign-out wipe without a confirmation covering every unsynced set, and keeps the data', async () => {
+      await sync.syncNow();
+      await ports.sets.save(makeSet({ id: 'a' }));
+      await ports.sets.save(makeSet({ id: 'b' }));
+      userId = undefined;
+      await expect(sync.detachAccount()).rejects.toMatchObject({ permanent: true, message: expect.stringContaining('2 unsynced sets were kept') });
+      await expect(sync.detachAccount(1)).rejects.toBeInstanceOf(SyncError); // 1 confirmed, 2 now: a set was logged since
+      expect(await ids()).toEqual(['a', 'b']);
+      expect(await ports.outbox.count()).toBe(2);
+      expect(sync.getStatus()).toMatchObject({ phase: 'disabled', pending: 2 });
+      await sync.detachAccount(2);
+      expect(await ids()).toEqual([]);
+    });
+  });
+
+  it('still syncs after a sign-in that happened while the running sync was reading "signed out"', async () => {
+    await ports.sets.save(makeSet({ id: 'a' }));
+    userId = undefined;
+    let release!: () => void;
+    identityGate = new Promise<void>((resolve) => (release = resolve));
+    const running = sync.syncNow(); // reads the session: signed out
+    await Promise.resolve();
+    userId = 'u1'; // the person signs in...
+    expect(sync.syncNow()).toBe(running); // ...and asks for a sync while that run is still going
+    identityGate = null;
+    release();
+    await running;
+    expect(gateway.remote.has('a')).toBe(true);
+    expect(sync.getStatus().phase).toBe('idle');
+  });
 });
+

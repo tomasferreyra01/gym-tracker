@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SyncError, type SyncOp } from '../application/ports';
 import { makeSet } from '../domain/testUtils';
-import { createSupabaseSyncGateway, unavailableSyncGateway, type RpcClient } from './supabaseSyncGateway';
+import { createSupabaseSyncGateway, unavailableSyncGateway, type RpcClient, type SessionRefresher } from './supabaseSyncGateway';
 
 type Reply = { data: unknown; error: { message?: string; code?: string } | null; status: number };
 
@@ -9,11 +9,13 @@ function createFakeClient() {
   const client = {
     calls: [] as { fn: string; args: Record<string, unknown> | undefined }[],
     reply: { data: null, error: null, status: 200 } as Reply,
+    /** replies handed out first, one per call, before falling back to `reply` */
+    queue: [] as Reply[],
     throwNext: null as unknown,
     async rpc(fn: string, args?: Record<string, unknown>) {
       client.calls.push({ fn, args });
       if (client.throwNext) throw client.throwNext;
-      return client.reply;
+      return client.queue.shift() ?? client.reply;
     },
   };
   return client satisfies RpcClient;
@@ -152,6 +154,72 @@ describe('errors', () => {
     const client = createFakeClient();
     client.throwNext = new TypeError('Load failed');
     await expect(createSupabaseSyncGateway(client).pull()).rejects.toMatchObject({ permanent: false, message: 'Network error (Load failed)' });
+  });
+});
+
+describe('a rejected session', () => {
+  const expired: Reply = { status: 401, error: { message: 'JWT expired', code: 'PGRST301' }, data: null };
+  const ok: Reply = { status: 200, error: null, data: { sets: [], cursor: '5' } };
+
+  function createFakeAuth(result: Awaited<ReturnType<SessionRefresher['refreshSession']>> | Error) {
+    const auth = {
+      refreshes: 0,
+      async refreshSession() {
+        auth.refreshes += 1;
+        if (result instanceof Error) throw result;
+        return result;
+      },
+    };
+    return auth satisfies SessionRefresher;
+  }
+  const renewed = { data: { session: { access_token: 'new' } }, error: null };
+
+  it('forces one refresh and retries the call once, so a refresh hiccup is not "sign in again"', async () => {
+    const client = createFakeClient();
+    client.queue = [expired, ok];
+    const auth = createFakeAuth(renewed);
+    expect(await createSupabaseSyncGateway(client, auth).pull('4')).toMatchObject({ cursor: '5' });
+    expect(auth.refreshes).toBe(1);
+    expect(client.calls).toHaveLength(2);
+    expect(client.calls[1]).toEqual(client.calls[0]);
+  });
+
+  it('is permanent only when the retry is rejected as well', async () => {
+    const client = createFakeClient();
+    client.reply = expired;
+    const auth = createFakeAuth(renewed);
+    await expect(createSupabaseSyncGateway(client, auth).pull()).rejects.toMatchObject({ permanent: true, message: 'Sign in again to keep syncing' });
+    expect(auth.refreshes).toBe(1);
+    expect(client.calls).toHaveLength(2); // one retry, no loop
+  });
+
+  it('is permanent when the refresh itself says the session is invalid', async () => {
+    const client = createFakeClient();
+    client.reply = expired;
+    for (const result of [
+      { data: { session: null }, error: { name: 'AuthApiError', status: 400, message: 'Invalid Refresh Token' } },
+      { data: { session: null }, error: null },
+    ]) {
+      await expect(createSupabaseSyncGateway(client, createFakeAuth(result)).push([upsert])).rejects.toMatchObject({ permanent: true });
+    }
+    expect(client.calls).toHaveLength(2); // never retried
+  });
+
+  it('is transient when the refresh cannot reach the server', async () => {
+    const client = createFakeClient();
+    client.reply = expired;
+    const offline = { data: { session: null }, error: { name: 'AuthRetryableFetchError', status: 0, message: 'Failed to fetch' } };
+    for (const result of [offline, new TypeError('Load failed')]) {
+      await expect(createSupabaseSyncGateway(client, createFakeAuth(result)).pull()).rejects.toMatchObject({ permanent: false });
+    }
+  });
+
+  it('does not refresh for errors that are not about the session', async () => {
+    const client = createFakeClient();
+    client.reply = { status: 503, error: { message: 'down' }, data: null };
+    const auth = createFakeAuth(renewed);
+    await expect(createSupabaseSyncGateway(client, auth).pull()).rejects.toMatchObject({ permanent: false });
+    expect(auth.refreshes).toBe(0);
   });
 });
 
