@@ -43,6 +43,24 @@ Follow [apps-script/README.md](apps-script/README.md), then paste the URL and to
 **Settings** in the app. The Sheet is a read-only view of your data (one row per set); edits made
 in the Sheet are not synced back.
 
+## Supabase setup
+
+Accounts and sync run on Supabase (one project, per-user data protected by row level security).
+
+1. Apply [supabase/migrations/0001_sets.sql](supabase/migrations/0001_sets.sql): paste it in the
+   dashboard **SQL Editor** and run it once, or use `supabase db push`. It creates the `sets`
+   table and the `push_sets` / `pull_sets` functions; clients can only read their own rows and
+   write through `push_sets`.
+2. **Authentication > Emails**: the *Magic Link* / *Confirm signup* templates must show the code,
+   not a link: use `{{ .Token }}` (6 digits). Set the OTP length to 6.
+3. **Authentication > URL Configuration**: Site URL `https://liftrack.vercel.app`.
+4. Set these environment variables (`.env.local` for development, project settings on Vercel):
+   - `VITE_SUPABASE_URL`: the project URL.
+   - `VITE_SUPABASE_PUBLISHABLE_KEY`: the publishable (anon) key. It is public by design; row
+     level security is what protects the data.
+
+Never commit the service-role key or the database password.
+
 ## Security notes
 
 - **Sync secret.** The token is sent only in the body of HTTPS POST requests to
