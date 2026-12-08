@@ -218,7 +218,9 @@ button.row:active { background: var(--fill); transition-duration: 0s; } /* press
 .kv-list { margin: 0; }
 .kv-value { min-width: 0; margin: 0; color: var(--text-2); text-align: right; overflow-wrap: anywhere; }
 .kv-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
-.sync-row { justify-content: space-between; gap: 16px; min-height: 44px; }
+/* Label left; value and icon packed to the right edge like an iOS accessory (space-between would center the value). */
+.sync-row { gap: 8px; min-height: 44px; }
+.sync-row > .kv-value { margin-left: auto; padding-left: 8px; }
 .sync-row > span:first-child { flex: none; }
 .sync-row-icon { flex: none; display: grid; color: var(--text-2); }
 .sync-row[aria-disabled='true'] { cursor: default; }
