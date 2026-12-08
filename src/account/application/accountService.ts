@@ -22,6 +22,9 @@ export interface AccountDeps {
   onSignedOut?: (confirmedUnsynced: number) => Promise<void>;
 }
 
+/** How long startup waits for the stored session to be read before letting a stored session through. */
+export const START_TIMEOUT_MS = 4000;
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CODE = /^\d{6}$/;
 
@@ -51,16 +54,40 @@ export function createAccountService(auth: AuthGateway, deps: AccountDeps = {}) 
     /** Reads the stored session and starts following changes. */
     async start(): Promise<AccountState> {
       if (!auth.available || unsubscribe) return state;
-      unsubscribe = auth.onChange(setUser);
-      try {
-        setUser(await auth.currentUser());
-      } catch {
-        // Offline with an expired token: the session is still stored, only its refresh is pending.
-        // A stored session exists (no session would not have thrown): keep the app open, not gated.
+      unsubscribe = auth.onChange((user, explicitSignOut) => {
+        // While the stored session is still unknown or pending, "no user" is not a sign-out unless
+        // the backend said so: otherwise an offline user with a stored session would be locked out.
+        if (!user && !explicitSignOut && (state.status === 'loading' || state.status === 'session-pending')) return;
+        setUser(user);
+      });
+      const pending = () => {
         if (state.status === 'loading') {
           state = { status: 'session-pending' };
           listeners.forEach((l) => l());
         }
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<'timeout'>((resolve) => {
+        timer = setTimeout(() => resolve('timeout'), START_TIMEOUT_MS);
+      });
+      const read = auth.currentUser();
+      read.catch(() => undefined); // handled below, or after the timeout
+      try {
+        const result = await Promise.race([read, timeout]);
+        if (result === 'timeout') {
+          // Reading a session only waits on the network to refresh one that is stored, so a hang
+          // means a session exists: let it through and apply whatever the read reports later.
+          pending();
+          void read.then(setUser, () => undefined);
+        } else {
+          setUser(result);
+        }
+      } catch {
+        // Offline with an expired token: the session is still stored, only its refresh is pending.
+        // A stored session exists (no session would not have thrown): keep the app open, not gated.
+        pending();
+      } finally {
+        clearTimeout(timer);
       }
       return state;
     },

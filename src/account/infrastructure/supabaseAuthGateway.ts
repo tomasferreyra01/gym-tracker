@@ -76,11 +76,15 @@ export function createSupabaseAuthGateway(auth: AuthClient): AuthGateway {
       return toUser(data.session);
     },
     onChange(listener) {
-      const { data } = auth.onAuthStateChange((_event, session) => {
+      const { data } = auth.onAuthStateChange((event, session) => {
+        // supabase-js reports INITIAL_SESSION with no session when the stored one failed to load
+        // (e.g. its refresh failed offline). That is not a sign-out: currentUser() decides at startup.
+        if (event === 'INITIAL_SESSION' && !session) return;
         // Deferred: supabase-js holds its auth lock while it notifies, and calling it back from
         // inside the callback (as a sync run does) can deadlock.
         const user = toUser(session);
-        setTimeout(() => listener(user), 0);
+        const explicitSignOut = event === 'SIGNED_OUT';
+        setTimeout(() => listener(user, explicitSignOut), 0);
       });
       return () => data.subscription.unsubscribe();
     },

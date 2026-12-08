@@ -95,7 +95,10 @@ export function useSignIn() {
     error,
     notice,
     discard,
-    cancelDiscard: () => setDiscard(null),
+    cancelDiscard: () => {
+      setDiscard(null);
+      sync.allowDiscard(0);
+    },
     resendIn: resendSecondsLeft(sentAt, now),
     sendCode: () => send(false),
     confirmDiscard: () => send(false, true),

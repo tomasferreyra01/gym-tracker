@@ -37,6 +37,10 @@ export interface AuthGateway {
   signOut(): Promise<void>;
   /** The signed-in user, undefined when there is none. Rejects when that cannot be told (offline refresh). */
   currentUser(): Promise<AccountUser | undefined>;
-  /** Called whenever the signed-in user changes (sign-in, sign-out, session lost). Returns an unsubscribe. */
-  onChange(listener: (user: AccountUser | undefined) => void): () => void;
+  /**
+   * Called whenever the signed-in user changes (sign-in, sign-out, session lost). `explicitSignOut`
+   * is true only when the backend said the session ended; a missing user without it may just be a
+   * session that could not be loaded (offline refresh) and must not sign anyone out. Returns an unsubscribe.
+   */
+  onChange(listener: (user: AccountUser | undefined, explicitSignOut?: boolean) => void): () => void;
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { notices } from '../notices';
 import { useAccountState, useServices } from '../services';
 
 /**
@@ -32,7 +33,13 @@ export function AccountSettings() {
       const { count } = await sync.unsynced(); // waiting to upload plus refused by the server
       if (count > 0 && !confirmed) return setUnsynced(count);
       setUnsynced(null);
-      await account.signOut(count);
+      try {
+        await account.signOut(count);
+      } catch (e) {
+        // Signing out flips the app to the sign-in screen and unmounts this view before clearing
+        // local data can fail, so the error goes to the app-wide notice, which survives that.
+        notices.show({ text: e instanceof Error ? e.message : String(e) });
+      }
     });
 
   if (state.status === 'unavailable') {

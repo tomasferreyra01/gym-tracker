@@ -126,6 +126,18 @@ describe('session', () => {
       off();
       expect(client.unsubscribe).toHaveBeenCalled();
     });
+
+    it('ignores INITIAL_SESSION without a session (failed offline refresh) and flags only SIGNED_OUT as explicit', () => {
+      const client = createFakeClient();
+      const seen: [unknown, boolean | undefined][] = [];
+      createSupabaseAuthGateway(client).onChange((u, explicit) => seen.push([u, explicit]));
+      client.emit('INITIAL_SESSION', null);
+      vi.runAllTimers();
+      expect(seen).toEqual([]);
+      client.emit('SIGNED_OUT', null);
+      vi.runAllTimers();
+      expect(seen).toEqual([[undefined, true]]);
+    });
   });
 });
 

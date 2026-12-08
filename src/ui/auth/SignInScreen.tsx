@@ -90,9 +90,8 @@ export function SignInScreen() {
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   pattern="[0-9]*"
-                  maxLength={CODE_LENGTH}
                   value={s.code}
-                  disabled={s.busy}
+                  readOnly={s.busy}
                   onChange={(e) => s.setCode(e.target.value)}
                 />
               </label>
