@@ -1,4 +1,4 @@
-import type { Plugin } from 'vite';
+import { loadEnv, type Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -11,41 +11,53 @@ const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
  * Content Security Policy for the built app, as a <meta> tag (GitHub Pages cannot send headers).
  * - Scripts: only the app's own files. The build has no inline script (the service worker is
  *   registered from the app bundle), so an injected <script> or event handler cannot run.
- * - Network: only this origin plus the Apps Script endpoint. Apps Script answers through a
- *   redirect to script.googleusercontent.com and redirects are checked too, so both hosts are listed.
+ * - Network: only this origin, the Apps Script endpoint and, when the build has one, its Supabase
+ *   project. Apps Script answers through a redirect to script.googleusercontent.com and redirects
+ *   are checked too, so both hosts are listed. Supabase is plain HTTPS (no Realtime): no `wss:`.
  * - Styles allow inline attributes: React `style` props and some iOS layout workarounds need them.
  * Build only: the dev server relies on inline scripts and a WebSocket for hot reload.
  * `frame-ancestors` and `sandbox` are ignored in <meta> policies, so they are not listed.
  */
-const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self' https://script.google.com https://script.googleusercontent.com",
-  "manifest-src 'self'",
-  "worker-src 'self'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'none'",
-].join('; ');
+const contentSecurityPolicy = (supabaseOrigin?: string) =>
+  [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    ['connect-src', "'self'", 'https://script.google.com', 'https://script.googleusercontent.com', supabaseOrigin].filter(Boolean).join(' '),
+    "manifest-src 'self'",
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'none'",
+  ].join('; ');
 
-function contentSecurityPolicy(): Plugin {
+/** Origin of VITE_SUPABASE_URL, or undefined when it is missing or not an https URL (the CSP then stays as is). */
+function supabaseOriginOf(url: string | undefined): string | undefined {
+  try {
+    const parsed = new URL(url ?? '');
+    return parsed.protocol === 'https:' ? parsed.origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function cspPlugin(supabaseOrigin?: string): Plugin {
   return {
     name: 'gym-tracker:csp',
     apply: 'build',
     transformIndexHtml: () => [
-      { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CONTENT_SECURITY_POLICY }, injectTo: 'head-prepend' },
+      { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: contentSecurityPolicy(supabaseOrigin) }, injectTo: 'head-prepend' },
     ],
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base,
   plugins: [
     react(),
-    contentSecurityPolicy(),
+    cspPlugin(supabaseOriginOf(loadEnv(mode, process.cwd(), 'VITE_').VITE_SUPABASE_URL)),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['apple-touch-icon.png', 'icon.svg'],
@@ -72,4 +84,4 @@ export default defineConfig({
   // for a chunk that the new version no longer has.
   build: { rolldownOptions: { output: { codeSplitting: false } } },
   test: { environment: 'node', include: ['src/**/*.test.ts'] },
-});
+}));

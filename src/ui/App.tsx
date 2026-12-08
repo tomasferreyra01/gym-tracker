@@ -22,6 +22,13 @@ export function App() {
 
   useEffect(() => (services ? attachSyncTriggers(services.sync) : undefined), [services]);
 
+  // Restores the stored session and follows sign-ins and sign-outs for as long as the app runs.
+  useEffect(() => {
+    if (!services) return undefined;
+    void services.account.start();
+    return services.account.stop;
+  }, [services]);
+
   // Safety net: a rejected promise nobody handled is most likely a failed local write.
   useEffect(() => {
     const onRejection = (event: PromiseRejectionEvent) => notices.reportError(event.reason);

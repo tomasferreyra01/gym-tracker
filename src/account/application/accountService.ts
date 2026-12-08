@@ -1,0 +1,81 @@
+import { AuthError, type AccountUser, type AuthGateway } from './ports';
+
+export type AccountState =
+  /** this build has no backend: the app works, without accounts */
+  | { status: 'unavailable' }
+  /** the stored session has not been read (or refreshed) yet */
+  | { status: 'loading' }
+  | { status: 'signed-out' }
+  | { status: 'signed-in'; user: AccountUser };
+
+export interface AccountDeps {
+  /** Runs after the session ended on this device (the composition root clears the account's local data here). */
+  onSignedOut?: () => Promise<void>;
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CODE = /^\d{6}$/;
+
+/** Account session state and the email-code sign-in flow. The app stays usable while signed out. */
+export function createAccountService(auth: AuthGateway, deps: AccountDeps = {}) {
+  let state: AccountState = auth.available ? { status: 'loading' } : { status: 'unavailable' };
+  const listeners = new Set<() => void>();
+  let unsubscribe: (() => void) | null = null;
+
+  /** Only a different user is news: token refreshes report the same one again and again. */
+  function setUser(user: AccountUser | undefined) {
+    const same = state.status === 'signed-in' ? user?.id === state.user.id : state.status === 'signed-out' && !user;
+    if (same) return;
+    state = user ? { status: 'signed-in', user } : { status: 'signed-out' };
+    listeners.forEach((l) => l());
+  }
+
+  return {
+    getState: () => state,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+
+    /** Reads the stored session and starts following changes. */
+    async start(): Promise<AccountState> {
+      if (!auth.available || unsubscribe) return state;
+      unsubscribe = auth.onChange(setUser);
+      try {
+        setUser(await auth.currentUser());
+      } catch {
+        // Offline with an expired token: the session is still stored, only its refresh is pending.
+        // The state stays 'loading' and the change listener reports the user once the refresh works.
+      }
+      return state;
+    },
+    stop() {
+      unsubscribe?.();
+      unsubscribe = null;
+    },
+
+    async requestCode(email: string): Promise<void> {
+      const address = email.trim();
+      if (!EMAIL.test(address)) throw new AuthError('Enter a valid email address.', 'invalid-email');
+      await auth.requestCode(address);
+    },
+
+    async verifyCode(email: string, code: string): Promise<void> {
+      const token = code.replace(/\s/g, '');
+      if (!CODE.test(token)) throw new AuthError('Enter the 6-digit code from the email.', 'invalid-code');
+      await auth.verifyCode(email.trim(), token);
+      setUser(await auth.currentUser());
+    },
+
+    /** Ends the session first, then clears local account data: a sync can never refill what was just cleared. */
+    async signOut(): Promise<void> {
+      await auth.signOut();
+      setUser(undefined);
+      await deps.onSignedOut?.();
+    },
+  };
+}
+
+export type AccountService = ReturnType<typeof createAccountService>;
