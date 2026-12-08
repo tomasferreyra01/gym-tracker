@@ -15,7 +15,7 @@ import { ExerciseSection } from './ExerciseSection';
 import { TodayHero } from './TodayHero';
 
 function fmtToday(date: string): string {
-  return fromLocalDate(date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  return fromLocalDate(date).toLocaleDateString('es-AR', { weekday: 'long', month: 'short', day: 'numeric' });
 }
 
 const EMPTY: Dashboard = { cards: [], summary: { setsDone: 0, setsPlanned: 0, progress: 0, volumeKg: 0, prCount: 0 } };
@@ -113,13 +113,13 @@ export function LogScreen({ active, dataVersion }: Props) {
     <div className="screen">
       <header className="screen-head">
         <p className="eyebrow">{fmtToday(date)}</p>
-        <h1>{complete ? 'Week complete' : (titleOf(routineId) ?? 'Log')}</h1>
+        <h1>{complete ? 'Semana completa' : (titleOf(routineId) ?? 'Registrar')}</h1>
       </header>
       {routineId && <TodayHero summary={board.summary} active={active} />}
       {week && (
         <div className="screen-bar">
           <RoutineChips
-            label="Routine"
+            label="Rutina"
             routines={ordered}
             order={inOrder}
             done={week.done}
@@ -160,7 +160,7 @@ export function LogScreen({ active, dataVersion }: Props) {
           <div className="group">
             <button type="button" className="row add-exercise" onClick={() => void openPicker({ kind: 'extra' })}>
               <PlusIcon size={20} />
-              Add exercise
+              Agregar ejercicio
             </button>
           </div>
         </>
@@ -168,7 +168,7 @@ export function LogScreen({ active, dataVersion }: Props) {
 
       {picker && (
         <ExercisePicker
-          title={picker.kind === 'swap' ? `Swap ${picker.from}` : 'Add exercise'}
+          title={picker.kind === 'swap' ? `Cambiar ${picker.from}` : 'Agregar ejercicio'}
           catalog={catalog}
           onPick={(n) => void onPick(n)}
           onClose={() => setPicker(null)}
@@ -184,10 +184,10 @@ export function LogScreen({ active, dataVersion }: Props) {
  */
 function WeekIdle({ first }: { first?: string }) {
   return (
-    <section className="group rest-day" aria-label={first ? 'Week complete' : 'No weekly order'}>
-      <p className="rest-day-lead">{first ? 'Every routine of your week is done.' : 'Your weekly order is empty.'}</p>
+    <section className="group rest-day" aria-label={first ? 'Semana completa' : 'Sin orden semanal'}>
+      <p className="rest-day-lead">{first ? 'Hiciste todas las rutinas de tu semana.' : 'Tu orden semanal está vacío.'}</p>
       <p className="rest-day-note">
-        {first ? `Monday starts again from ${first}. Pick a routine above to train anyway.` : 'Add routines to it in Settings, or pick one above to train now.'}
+        {first ? `El lunes arranca de nuevo con ${first}. Elegí una rutina arriba para entrenar igual.` : 'Agregale rutinas en Ajustes o elegí una arriba para entrenar ahora.'}
       </p>
     </section>
   );

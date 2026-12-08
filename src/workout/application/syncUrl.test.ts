@@ -7,7 +7,7 @@ describe('syncUrlProblem', () => {
     expect(syncUrlProblem('https://script.google.com/a/macros/example.com/s/AKfycb/exec')).toBeNull();
   });
   it('refuses anything that would send the token elsewhere or in the clear', () => {
-    expect(syncUrlProblem('not a url')).toMatch('not a valid URL');
+    expect(syncUrlProblem('not a url')).toMatch('no es válida');
     expect(syncUrlProblem('http://script.google.com/macros/s/x/exec')).toMatch('https://');
     for (const url of [
       'https://script.google.com.evil.example/macros/s/x/exec',
@@ -17,7 +17,7 @@ describe('syncUrlProblem', () => {
       'https://script.google.com:8443/macros/s/x/exec',
       'https://script.googleusercontent.com/macros/echo',
     ]) {
-      expect(syncUrlProblem(url), url).toMatch('must be on https://script.google.com/');
+      expect(syncUrlProblem(url), url).toMatch('tiene que ser de https://script.google.com/');
     }
   });
 });

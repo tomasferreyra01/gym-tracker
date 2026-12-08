@@ -56,7 +56,7 @@ export function useSignIn() {
       setNow(sent);
       setDiscard(null);
       setStep('code');
-      if (resend) setNotice('A new code is on its way.');
+      if (resend) setNotice('Te mandamos un código nuevo.');
     });
 
   const verify = (value: string) =>

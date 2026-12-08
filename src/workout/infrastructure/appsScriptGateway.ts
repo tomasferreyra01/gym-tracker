@@ -28,7 +28,7 @@ export interface AppsScriptGateway {
 export const PROTOCOL_VERSION = 4;
 
 const OUTDATED_SCRIPT =
-  'The Apps Script is out of date: paste the current Code.gs and deploy it as a new version (see apps-script/README.md)';
+  'El Apps Script está desactualizado: pegá el Code.gs actual y publicalo como una versión nueva (ver apps-script/README.md)';
 
 function endpoint(config: AppsScriptConfig): string {
   const problem = syncUrlProblem(config.url);
@@ -68,23 +68,23 @@ export function createAppsScriptGateway(
       });
       text = await res.text();
     } catch (e) {
-      throw new SyncError(controller.signal.aborted ? 'Sync timed out' : `Network error (${e instanceof Error ? e.message : String(e)})`);
+      throw new SyncError(controller.signal.aborted ? 'Se agotó el tiempo de la sincronización' : `Error de red (${e instanceof Error ? e.message : String(e)})`);
     } finally {
       clearTimeout(timer);
     }
     // 401/403/404: the deployment is gone or not shared with "Anyone"; waiting will not change that.
-    if (!res.ok) throw new SyncError(`Sync server answered HTTP ${res.status}`, [401, 403, 404].includes(res.status));
+    if (!res.ok) throw new SyncError(`El servidor de sincronización respondió HTTP ${res.status}`, [401, 403, 404].includes(res.status));
     let body: unknown;
     try {
       body = JSON.parse(text);
     } catch {
-      throw new SyncError('Unexpected response: check the URL ends in /exec and the deployment access is "Anyone"', true);
+      throw new SyncError('Respuesta inesperada: revisá que la URL termine en /exec y que el acceso del despliegue sea "Cualquier persona"', true);
     }
-    if (!body || typeof body !== 'object') throw new SyncError('Sync was not confirmed by the server');
+    if (!body || typeof body !== 'object') throw new SyncError('El servidor no confirmó la sincronización');
     const reply = body as Record<string, unknown>;
     if (reply.ok !== true) {
-      if (reply.error === 'unauthorized') throw new SyncError('Wrong token', true);
-      throw new SyncError(typeof reply.error === 'string' ? reply.error : 'Sync was not confirmed by the server', reply.permanent === true);
+      if (reply.error === 'unauthorized') throw new SyncError('Token incorrecto', true);
+      throw new SyncError(typeof reply.error === 'string' ? reply.error : 'El servidor no confirmó la sincronización', reply.permanent === true);
     }
     // An older script answers `ok` to requests it does not understand; its data would be ignored.
     if (reply.v !== PROTOCOL_VERSION) throw new SyncError(OUTDATED_SCRIPT, true);

@@ -14,14 +14,14 @@ interface Props {
 export function PlannedStepper({ value, done, busy = false, onChange }: Props) {
   const min = Math.max(MIN_PLANNED_SETS, done);
   return (
-    <span className="count-stepper" role="group" aria-label="Sets today">
-      <button type="button" aria-label="One set fewer" disabled={busy || value <= min} onClick={() => onChange(value - 1)}>
+    <span className="count-stepper" role="group" aria-label="Series de hoy">
+      <button type="button" aria-label="Una serie menos" disabled={busy || value <= min} onClick={() => onChange(value - 1)}>
         <MinusIcon size={16} />
       </button>
-      <span className="count-value" aria-live="polite" aria-label={`${value} sets today`}>
+      <span className="count-value" aria-live="polite" aria-label={`${value} series hoy`}>
         {value}
       </span>
-      <button type="button" aria-label="One more set" disabled={busy || value >= MAX_PLANNED_SETS} onClick={() => onChange(value + 1)}>
+      <button type="button" aria-label="Una serie más" disabled={busy || value >= MAX_PLANNED_SETS} onClick={() => onChange(value + 1)}>
         <PlusIcon size={16} />
       </button>
     </span>

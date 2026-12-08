@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useAccountState, useServices } from '../services';
 import type { ImportSummary } from '../../workout/application/importService';
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+import { countOf, plural } from '../shared/copy';
 
 /**
  * One-shot import of the history kept in the old Google Sheet. The URL and token are only held
@@ -36,23 +35,23 @@ export function ImportSettings() {
 
   const extra = summary
     ? [
-        summary.skipped > 0 && `${plural(summary.skipped, 'set was', 'sets were')} already on this device`,
-        summary.tombstonesSkipped > 0 && `${plural(summary.tombstonesSkipped, 'deleted set', 'deleted sets')} left out`,
-        summary.invalid > 0 && `${plural(summary.invalid, 'row was', 'rows were')} not valid and skipped`,
+        summary.skipped > 0 && `${plural(summary.skipped, 'Ya estaba', 'Ya estaban')} ${countOf(summary.skipped, 'serie', 'series')} en este dispositivo`,
+        summary.tombstonesSkipped > 0 && `${plural(summary.tombstonesSkipped, 'Quedó afuera', 'Quedaron afuera')} ${countOf(summary.tombstonesSkipped, 'serie borrada', 'series borradas')}`,
+        summary.invalid > 0 && `${plural(summary.invalid, 'Se omitió', 'Se omitieron')} ${countOf(summary.invalid, 'fila no válida', 'filas no válidas')}`,
       ].filter(Boolean)
     : [];
 
   return (
     <section className="section">
-      <h2 className="section-label">Import from Google Sheet</h2>
+      <h2 className="section-label">Importar desde Google Sheet</h2>
       <p className="section-note">
-        Bring the history from your old Sheet into this app, once. It uploads to your account when you are signed in; otherwise it stays on this device
-        and uploads when you sign in. Nothing from this form is saved.
+        Traé el historial de tu Sheet anterior a esta app, una sola vez. Se sube a tu cuenta si ya iniciaste sesión; si no, queda en este dispositivo
+        y se sube cuando inicies sesión. Nada de este formulario se guarda.
       </p>
       <form onSubmit={submit} noValidate>
         <div className="group">
           <label className="field">
-            <span>Apps Script URL</span>
+            <span>URL de Apps Script</span>
             <input
               className="text-input"
               type="url"
@@ -82,7 +81,7 @@ export function ImportSettings() {
         </div>
         <div className="form-actions">
           <button type="submit" className="secondary" disabled={busy || url.trim() === '' || token.trim() === ''}>
-            {busy ? 'Importing…' : 'Import'}
+            {busy ? 'Importando…' : 'Importar'}
           </button>
         </div>
       </form>
@@ -93,8 +92,8 @@ export function ImportSettings() {
       )}
       {summary && (
         <p className="muted sync-message" role="status">
-          Imported {plural(summary.imported, 'set', 'sets')} from your Sheet.{' '}
-          {summary.imported > 0 ? (signedIn ? 'They will upload to your account.' : 'They will upload when you sign in.') : ''}
+          {plural(summary.imported, 'Se importó', 'Se importaron')} {countOf(summary.imported, 'serie', 'series')} de tu Sheet.{' '}
+          {summary.imported > 0 ? (signedIn ? plural(summary.imported, 'Se subirá', 'Se subirán') + ' a tu cuenta.' : plural(summary.imported, 'Se subirá', 'Se subirán') + ' cuando inicies sesión.') : ''}
           {extra.length > 0 && ` ${extra.join('; ')}.`}
         </p>
       )}

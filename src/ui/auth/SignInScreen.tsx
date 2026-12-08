@@ -1,5 +1,6 @@
 import { useEffect, useRef, type FormEvent } from 'react';
 import { Brand } from '../shared/Brand';
+import { countOf, plural } from '../shared/copy';
 import { CODE_LENGTH } from './signInLogic';
 import { useSignIn } from './useSignIn';
 
@@ -10,8 +11,6 @@ import { useSignIn } from './useSignIn';
 export function SignInScreen() {
   const s = useSignIn();
   const codeInput = useRef<HTMLInputElement>(null);
-  const plural = s.discard && s.discard.count !== 1 ? 'sets' : 'set';
-  const pronoun = s.discard && s.discard.count !== 1 ? 'them' : 'it';
 
   useEffect(() => {
     if (s.step === 'code') codeInput.current?.focus();
@@ -28,13 +27,13 @@ export function SignInScreen() {
     <main className="signin">
       <div className="signin-card">
         <Brand />
-        <h1 className="signin-title">One more set and you&rsquo;re in.</h1>
-        <p className="signin-sub">Sign in to back up your training and pick it up on any device.</p>
+        <h1 className="signin-title">Una serie más y entrás.</h1>
+        <p className="signin-sub">Ingresá para respaldar tu entrenamiento y seguirlo desde cualquier dispositivo.</p>
         <form onSubmit={submit} noValidate>
           {s.step === 'email' ? (
             <>
               <label className="field signin-field">
-                <span>Email</span>
+                <span>Mail</span>
                 <input
                   className="text-input"
                   type="email"
@@ -43,7 +42,7 @@ export function SignInScreen() {
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  placeholder="you@example.com"
+                  placeholder="vos@ejemplo.com"
                   value={s.email}
                   onChange={(e) => s.setEmail(e.target.value)}
                 />
@@ -51,31 +50,31 @@ export function SignInScreen() {
               {s.discard ? (
                 <>
                   <p className="signin-message signin-error" role="alert">
-                    This device has {s.discard.count} unsynced {plural} from {s.discard.email}. Signing in as someone else deletes {pronoun}. To keep {pronoun},
-                    sign in as {s.discard.email} instead.
+                    Este dispositivo tiene {countOf(s.discard.count, 'serie', 'series')} sin sincronizar de {s.discard.email}. Si ingresás con otra cuenta, se{' '}
+                    {plural(s.discard.count, 'borra', 'borran')}. Para conservarla{s.discard.count === 1 ? '' : 's'}, ingresá con {s.discard.email}.
                   </p>
                   <div className="form-actions">
                     <button type="button" className="secondary" disabled={s.busy} onClick={s.cancelDiscard}>
-                      Cancel
+                      Cancelar
                     </button>
                     <button type="button" className="danger" disabled={s.busy} onClick={() => void s.confirmDiscard()}>
-                      Delete {s.discard.count} unsynced {plural} and continue
+                      Borrar {countOf(s.discard.count, 'serie', 'series')} sin sincronizar y continuar
                     </button>
                   </div>
                 </>
               ) : (
                 <button type="submit" className="primary sync-save" disabled={s.busy || s.email.trim() === ''}>
-                  {s.busy ? 'Sending…' : 'Send code'}
+                  {s.busy ? 'Enviando…' : 'Enviar código'}
                 </button>
               )}
             </>
           ) : (
             <>
               <p className="signin-message">
-                We sent a 6-digit code to <strong>{s.email.trim()}</strong>. It works for a few minutes.
+                Te enviamos un código de 6 dígitos a <strong>{s.email.trim()}</strong>. Sirve por unos minutos.
               </p>
               <label className="code-field">
-                <span className="visually-hidden">6-digit code</span>
+                <span className="visually-hidden">Código de 6 dígitos</span>
                 <span className="code-boxes" aria-hidden="true">
                   {Array.from({ length: CODE_LENGTH }, (_, i) => (
                     <span key={i} className={`code-box${i === Math.min(s.code.length, CODE_LENGTH - 1) ? ' current' : ''}`}>
@@ -97,15 +96,15 @@ export function SignInScreen() {
               </label>
               {s.busy && (
                 <p className="signin-message" role="status">
-                  Checking your code…
+                  Verificando tu código…
                 </p>
               )}
               <div className="form-actions">
                 <button type="button" className="secondary" disabled={s.busy || s.resendIn > 0} onClick={() => void s.resend()}>
-                  {s.resendIn > 0 ? `Resend code in ${s.resendIn}s` : 'Resend code'}
+                  {s.resendIn > 0 ? `Reenviar código en ${s.resendIn} s` : 'Reenviar código'}
                 </button>
                 <button type="button" className="secondary" disabled={s.busy} onClick={s.changeEmail}>
-                  Use a different email
+                  Usar otro mail
                 </button>
               </div>
             </>

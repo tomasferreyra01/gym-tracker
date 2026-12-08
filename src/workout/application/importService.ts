@@ -31,7 +31,7 @@ export function createImportService(ports: Pick<Ports, 'sets'>, source: HistoryS
       const token = config.token.trim();
       const problem = syncUrlProblem(url);
       if (problem) throw new SyncError(problem, true);
-      if (!token) throw new SyncError('Enter the token of your Apps Script', true);
+      if (!token) throw new SyncError('Ingresá el token de tu Apps Script', true);
       const { sets, dropped } = await source.pull({ url, token });
       const outcome = await ports.sets.importRecords(sets);
       if (outcome.written > 0) requestSync();

@@ -45,23 +45,23 @@ function RunningPill({ startedAt, targetSeconds }: { startedAt: number; targetSe
     <div ref={pill} className={`rest${reached ? ' reached' : ''}${open ? ' open' : ''}`}>
       {open && (
         <div className="rest-options">
-          <Segmented small label="Rest target" options={REST_OPTIONS} value={targetSeconds} onChange={restTimer.setTarget} />
+          <Segmented small label="Descanso objetivo" options={REST_OPTIONS} value={targetSeconds} onChange={restTimer.setTarget} />
           <div className="rest-actions">
             <button type="button" className="chip" onClick={() => restTimer.start()}>
-              Reset
+              Reiniciar
             </button>
             <button type="button" className="chip" onClick={restTimer.dismiss}>
-              Dismiss
+              Cerrar
             </button>
           </div>
         </div>
       )}
-      <button type="button" className="rest-main" aria-expanded={open} aria-label={`Rest timer: ${fmtClock(elapsedMs)} of ${fmtClock(targetSeconds * 1000)}. Options`} onClick={() => setOpen(!open)}>
+      <button type="button" className="rest-main" aria-expanded={open} aria-label={`Temporizador de descanso: ${fmtClock(elapsedMs)} de ${fmtClock(targetSeconds * 1000)}. Opciones`} onClick={() => setOpen(!open)}>
         <TimerIcon size={18} />
         <span className="rest-time" role="timer">
           {fmtClock(elapsedMs)}
         </span>
-        <span className="rest-target">{reached ? 'Rested' : `/ ${fmtClock(targetSeconds * 1000)}`}</span>
+        <span className="rest-target">{reached ? 'Listo' : `/ ${fmtClock(targetSeconds * 1000)}`}</span>
       </button>
       <span className="rest-bar" aria-hidden="true">
         <span style={{ transform: `scaleX(${progress})` }} />

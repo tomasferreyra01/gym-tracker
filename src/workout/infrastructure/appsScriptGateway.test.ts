@@ -120,20 +120,20 @@ describe('apps script gateway', () => {
 
   it('rejects anything that is not an explicit ok', async () => {
     const gw = (body: string, status?: number) => createAppsScriptGateway(fakeFetch({ body, status }).fetchFn);
-    await expect(gw(reply({ ok: false, error: 'unauthorized' })).ping(CONFIG)).rejects.toThrow('Wrong token');
+    await expect(gw(reply({ ok: false, error: 'unauthorized' })).ping(CONFIG)).rejects.toThrow('Token incorrecto');
     await expect(gw(reply({ ok: false, error: 'SYNC_TOKEN script property is not set' })).push(CONFIG, [])).rejects.toThrow('SYNC_TOKEN');
-    await expect(gw('<html>Sign in</html>').pull(CONFIG)).rejects.toThrow('Unexpected response');
+    await expect(gw('<html>Sign in</html>').pull(CONFIG)).rejects.toThrow('Respuesta inesperada');
     await expect(gw('{}', 500).push(CONFIG, [])).rejects.toThrow('HTTP 500');
-    await expect(gw(reply({ applied: 1 })).push(CONFIG, [])).rejects.toThrow('not confirmed');
-    await expect(createAppsScriptGateway(async () => Promise.reject(new TypeError('Load failed'))).ping(CONFIG)).rejects.toThrow('Network error');
+    await expect(gw(reply({ applied: 1 })).push(CONFIG, [])).rejects.toThrow('no confirmó');
+    await expect(createAppsScriptGateway(async () => Promise.reject(new TypeError('Load failed'))).ping(CONFIG)).rejects.toThrow('Error de red');
   });
 
   it('refuses a script that speaks another protocol version instead of treating its answer as data', async () => {
     // The previous Code.gs answers { ok: true, applied: 0 } to a POST it does not understand.
     const old = createAppsScriptGateway(fakeFetch({ body: '{"ok":true,"applied":0,"skipped":0}' }).fetchFn);
-    await expect(old.pull(CONFIG)).rejects.toMatchObject({ permanent: true, message: expect.stringContaining('out of date') });
-    await expect(old.ping(CONFIG)).rejects.toThrow('out of date');
-    await expect(old.push(CONFIG, [])).rejects.toThrow('out of date');
+    await expect(old.pull(CONFIG)).rejects.toMatchObject({ permanent: true, message: expect.stringContaining('desactualizado') });
+    await expect(old.ping(CONFIG)).rejects.toThrow('desactualizado');
+    await expect(old.push(CONFIG, [])).rejects.toThrow('desactualizado');
   });
 
   it('never sends the token to a URL that is not https://script.google.com', async () => {

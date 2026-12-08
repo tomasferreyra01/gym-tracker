@@ -22,26 +22,26 @@ interface ErrorLike {
   code?: string;
 }
 
-const NETWORK = new AuthError('Could not reach the server. Check your connection and try again.', 'network');
+const NETWORK = new AuthError('No se pudo conectar con el servidor. Revisá tu conexión y probá de nuevo.', 'network');
 
 /** supabase-js reports failures as values; this turns them into messages a person can act on. */
 function toAuthError(raw: unknown, step: 'request' | 'verify'): AuthError {
   const e = (raw ?? {}) as ErrorLike;
   if (e.name === 'AuthRetryableFetchError' || e.status === 0) return NETWORK;
   if (e.code === 'over_email_send_rate_limit' || e.code === 'over_request_rate_limit' || e.status === 429) {
-    return new AuthError('Too many attempts. Wait a minute and try again.', 'rate-limited');
+    return new AuthError('Demasiados intentos. Esperá un minuto y probá de nuevo.', 'rate-limited');
   }
   // Wrong, expired and already used codes all come back as an expired/invalid token.
   if (step === 'verify' && (e.code === 'otp_expired' || e.code === 'invalid_credentials' || e.status === 403)) {
-    return new AuthError('That code is wrong or has expired. Check it, or request a new one.', 'invalid-code');
+    return new AuthError('Ese código es incorrecto o venció. Revisalo o pedí uno nuevo.', 'invalid-code');
   }
   if (e.code === 'signup_disabled' || e.code === 'otp_disabled') {
-    return new AuthError('New accounts are not being accepted right now.', 'signups-disabled');
+    return new AuthError('Por ahora no se aceptan cuentas nuevas.', 'signups-disabled');
   }
   if (e.code === 'email_address_invalid' || e.code === 'validation_failed') {
-    return new AuthError('That email address was not accepted. Check it and try again.', 'invalid-email');
+    return new AuthError('No se aceptó ese mail. Revisalo y probá de nuevo.', 'invalid-email');
   }
-  return new AuthError(e.message || 'Something went wrong. Try again.', 'unknown');
+  return new AuthError(e.message || 'Algo salió mal. Probá de nuevo.', 'unknown');
 }
 
 /** Email one-time-code sign-in on Supabase Auth. */
@@ -93,6 +93,6 @@ export function createSupabaseAuthGateway(auth: AuthClient): AuthGateway {
 
 /** Stand-in when the build has no Supabase project: the app runs, accounts are off. */
 export const unavailableAuthGateway: AuthGateway = (() => {
-  const off = () => Promise.reject(new AuthError('Accounts are not available in this build.', 'unavailable'));
+  const off = () => Promise.reject(new AuthError('Las cuentas no están disponibles en esta versión.', 'unavailable'));
   return { available: false, requestCode: off, verifyCode: off, signOut: off, currentUser: () => Promise.resolve(undefined), onChange: () => () => undefined };
 })();

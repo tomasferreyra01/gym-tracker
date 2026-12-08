@@ -11,14 +11,14 @@ export function syncBadge(status: SyncStatus): SyncBadge | null {
 }
 
 const LABELS: Record<SyncBadge, string> = {
-  ok: 'Synced',
-  pending: 'Changes waiting to sync',
-  syncing: 'Syncing',
-  error: 'Sync error',
+  ok: 'Sincronizado',
+  pending: 'Cambios esperando para sincronizarse',
+  syncing: 'Sincronizando',
+  error: 'Error de sincronización',
 };
 
 /** A permanent error pauses automatic syncs: say so, since nothing will retry by itself. */
-const STOPPED_LABEL = 'Sync paused: open Settings to fix it';
+const STOPPED_LABEL = 'Sincronización en pausa: abrí Ajustes para arreglarla';
 
 /** Small coloured dot; the text is exposed to assistive tech and as a tooltip. */
 export function SyncIndicator({ status }: { status: SyncStatus }) {

@@ -60,10 +60,10 @@ function Mark({ position, done, next }: { position: number; done: boolean; next:
     return (
       <span className="routine-chip-mark done">
         <CheckIcon size={11} />
-        Done
+        Hecha
       </span>
     );
-  if (next) return <span className="routine-chip-mark next">Up next</span>;
+  if (next) return <span className="routine-chip-mark next">Próxima</span>;
   // A routine outside the weekly order has no place in the week to show.
   return position > 0 ? <span className="routine-chip-mark">{position}</span> : null;
 }

@@ -65,7 +65,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
         <div className="sheet-head">
           <h2>{title}</h2>
           <button type="button" className="ghost" onClick={onClose}>
-            Cancel
+            Cancelar
           </button>
         </div>
         {children}

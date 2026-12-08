@@ -64,7 +64,7 @@ export default defineConfig(({ mode }) => ({
       manifest: {
         name: 'Liftrack',
         short_name: 'Liftrack',
-        description: 'Log sets fast at the gym and track your progress.',
+        description: 'Registrá tus series rápido en el gimnasio y seguí tu progreso.',
         display: 'standalone',
         orientation: 'portrait',
         // No theme_color: a manifest holds a single value, which would be wrong in one of the two

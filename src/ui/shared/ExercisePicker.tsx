@@ -27,7 +27,7 @@ export function ExercisePicker({ title, catalog, allowCreate = true, onPick, onC
       <input
         className="text-input"
         autoFocus
-        placeholder={allowCreate ? 'Search or type a new exercise' : 'Search'}
+        placeholder={allowCreate ? 'Buscá o escribí un ejercicio nuevo' : 'Buscar'}
         value={query}
         maxLength={100}
         autoCapitalize="sentences"
@@ -50,11 +50,11 @@ export function ExercisePicker({ title, catalog, allowCreate = true, onPick, onC
         {allowCreate && trimmed && !exact && (
           <li>
             <button type="button" className="create" onClick={() => onPick(trimmed)}>
-              Create "{trimmed}"
+              Crear "{trimmed}"
             </button>
           </li>
         )}
-        {!allowCreate && results.length === 0 && <li className="empty">No exercise matches.</li>}
+        {!allowCreate && results.length === 0 && <li className="empty">Ningún ejercicio coincide.</li>}
       </ul>
     </Sheet>
   );

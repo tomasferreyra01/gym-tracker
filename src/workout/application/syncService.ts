@@ -200,7 +200,7 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, identi
         await ports.syncState.replaceOwner(user, discardAllowance);
       } catch (e) {
         if (!(e instanceof UnsyncedDataError)) throw e;
-        throw new SyncError(`This device has unsynced sets from ${state.ownerEmail ?? 'another account'}. Sign in with that account to upload them.`, true);
+        throw new SyncError(`Este dispositivo tiene series sin sincronizar de ${state.ownerEmail ?? 'otra cuenta'}. Iniciá sesión con esa cuenta para subirlas.`, true);
       }
       discardAllowance = 0;
       setStatus({ dataVersion: status.dataVersion + 1 });
@@ -350,7 +350,7 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, identi
             if (e instanceof UnsyncedDataError) {
               setStatus({ phase: 'disabled', pending: await ports.outbox.count(), stopped: false });
               throw new SyncError(
-                `${e.count} unsynced ${e.count === 1 ? 'set was' : 'sets were'} kept on this device, more than you confirmed. Sign in with the same account to upload them.`,
+                `${e.count === 1 ? 'Se conservó 1 serie sin sincronizar' : `Se conservaron ${e.count} series sin sincronizar`} en este dispositivo, más de las que confirmaste. Iniciá sesión con la misma cuenta para subirlas.`,
                 true,
               );
             }

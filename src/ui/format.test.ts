@@ -8,7 +8,7 @@ describe('format helpers', () => {
     expect(fmtNum(0.1 + 0.2)).toBe('0.3');
   });
   it('formats sets with side prefix', () => {
-    expect(fmtSet({ weight: 30, unit: 'lb', reps: 9, side: 'left' })).toBe('L 30lb × 9');
+    expect(fmtSet({ weight: 30, unit: 'lb', reps: 9, side: 'left' })).toBe('I 30lb × 9');
     expect(fmtSet({ weight: 80, unit: 'kg', reps: 8, side: 'both' })).toBe('80kg × 8');
   });
   it('parses typed numbers incl. comma decimals', () => {

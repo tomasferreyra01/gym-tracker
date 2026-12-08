@@ -89,7 +89,7 @@ export function RoutineSettings() {
   return (
     <>
       <section className="section">
-        <h2 className="section-label">Weekly order</h2>
+        <h2 className="section-label">Orden semanal</h2>
         {order.length > 0 ? (
           <ol className="group template-list">
             {order.map((id, i) => {
@@ -101,18 +101,18 @@ export function RoutineSettings() {
                   </span>
                   <span className="template-name">{title}</span>
                   <span className="template-actions">
-                    <button type="button" aria-label={`Move ${title} earlier in the week`} disabled={busy || i === 0} onClick={() => reorder(moveInOrder(order, i, i - 1))}>
+                    <button type="button" aria-label={`Mover ${title} antes en la semana`} disabled={busy || i === 0} onClick={() => reorder(moveInOrder(order, i, i - 1))}>
                       <ArrowUpIcon size={20} />
                     </button>
                     <button
                       type="button"
-                      aria-label={`Move ${title} later in the week`}
+                      aria-label={`Mover ${title} después en la semana`}
                       disabled={busy || i === order.length - 1}
                       onClick={() => reorder(moveInOrder(order, i, i + 1))}
                     >
                       <ArrowDownIcon size={20} />
                     </button>
-                    <button type="button" aria-label={`Remove ${title} from the weekly order`} disabled={busy} onClick={() => reorder(removeFromOrder(order, id))}>
+                    <button type="button" aria-label={`Quitar ${title} del orden semanal`} disabled={busy} onClick={() => reorder(removeFromOrder(order, id))}>
                       <CloseIcon size={20} />
                     </button>
                   </span>
@@ -121,10 +121,10 @@ export function RoutineSettings() {
             })}
           </ol>
         ) : (
-          <p className="empty">No routines in the weekly order yet.</p>
+          <p className="empty">Todavía no hay rutinas en el orden semanal.</p>
         )}
         {outside.length > 0 && (
-          <div className="routine-chips wrap" role="group" aria-label="Add to the weekly order">
+          <div className="routine-chips wrap" role="group" aria-label="Agregar al orden semanal">
             {outside.map((r) => (
               <button key={r.id} type="button" className="chip" disabled={busy} onClick={() => reorder(addToOrder(order, r.id))}>
                 <PlusIcon size={16} />
@@ -134,16 +134,16 @@ export function RoutineSettings() {
           </div>
         )}
         <p className="section-note">
-          Each week starts again from the top. If you miss a day, the next one waits for you. Any routine can still be picked on any day from the Log tab.
-          Stored on this device only.
+          Cada semana arranca de nuevo desde arriba. Si faltás un día, la siguiente rutina te espera. Igual podés elegir cualquier rutina cualquier día desde la
+          pestaña Registrar. Se guarda solo en este dispositivo.
         </p>
       </section>
 
       <section className="section">
-        <h2 className="section-label">Routines</h2>
+        <h2 className="section-label">Rutinas</h2>
         <RoutineChips
           wrap
-          label="Routine"
+          label="Rutina"
           routines={ordered}
           order={order}
           value={creating ? null : current.id}
@@ -163,7 +163,7 @@ export function RoutineSettings() {
             }}
           >
             <PlusIcon size={16} />
-            New
+            Nueva
           </button>
         </RoutineChips>
 
@@ -180,18 +180,18 @@ export function RoutineSettings() {
                   <li key={name}>
                     <span className="template-name">{name}</span>
                     <span className="template-actions">
-                      <button type="button" aria-label={`Move ${name} up`} disabled={i === 0} onClick={() => update(moveExercise(current, i, i - 1))}>
+                      <button type="button" aria-label={`Subir ${name}`} disabled={i === 0} onClick={() => update(moveExercise(current, i, i - 1))}>
                         <ArrowUpIcon size={20} />
                       </button>
                       <button
                         type="button"
-                        aria-label={`Move ${name} down`}
+                        aria-label={`Bajar ${name}`}
                         disabled={i === current.exercises.length - 1}
                         onClick={() => update(moveExercise(current, i, i + 1))}
                       >
                         <ArrowDownIcon size={20} />
                       </button>
-                      <button type="button" aria-label={`Remove ${name}`} onClick={() => update(removeExercise(current, name))}>
+                      <button type="button" aria-label={`Quitar ${name}`} onClick={() => update(removeExercise(current, name))}>
                         <CloseIcon size={20} />
                       </button>
                     </span>
@@ -199,21 +199,21 @@ export function RoutineSettings() {
                 ))}
               </ol>
             ) : (
-              <p className="empty">No exercises yet.</p>
+              <p className="empty">Todavía no hay ejercicios.</p>
             )}
             <div className="form-actions">
               {isSeeded(current.id) && (
                 <button type="button" className={reset.armed ? 'danger' : 'secondary'} aria-live="polite" onClick={reset.trigger}>
-                  {reset.armed ? 'Tap again to reset' : 'Reset'}
+                  {reset.armed ? 'Tocá de nuevo para restablecer' : 'Restablecer'}
                 </button>
               )}
               <button type="button" className="primary" onClick={() => void workout.getCatalog().then(setCatalog)}>
-                Add exercise
+                Agregar ejercicio
               </button>
             </div>
             {routines.length > 1 && (
               <button type="button" className={remove.armed ? 'ghost delete-routine armed' : 'ghost delete-routine'} aria-live="polite" onClick={remove.trigger}>
-                {remove.armed ? 'Tap again to delete (logged sets are kept)' : `Delete ${routineTitle(current.title)}`}
+                {remove.armed ? 'Tocá de nuevo para borrar (las series registradas se conservan)' : `Borrar ${routineTitle(current.title)}`}
               </button>
             )}
           </>
@@ -221,7 +221,7 @@ export function RoutineSettings() {
 
         {catalog && (
           <ExercisePicker
-            title={`Add to ${routineTitle(current.title)}`}
+            title={`Agregar a ${routineTitle(current.title)}`}
             catalog={catalog}
             onClose={() => setCatalog(null)}
             onPick={(raw) => {
@@ -252,7 +252,7 @@ function RoutineName({ routine, onRename }: { routine: Routine; onRename: (title
   };
   return (
     <label className="field">
-      <span>Name</span>
+      <span>Nombre</span>
       <input
         className="text-input"
         type="text"
@@ -283,14 +283,14 @@ function NewRoutine({ busy, onCreate, onCancel }: { busy: boolean; onCreate: (ti
     >
       <div className="group">
         <label className="field">
-          <span>Name of the new routine</span>
+          <span>Nombre de la nueva rutina</span>
           <input
             className="text-input"
             type="text"
             enterKeyHint="done"
             autoComplete="off"
             autoFocus
-            placeholder="Legs, Arms, Full body…"
+            placeholder="Piernas, Brazos, Cuerpo completo…"
             maxLength={MAX_ROUTINE_TITLE}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -299,10 +299,10 @@ function NewRoutine({ busy, onCreate, onCancel }: { busy: boolean; onCreate: (ti
       </div>
       <div className="form-actions">
         <button type="button" className="secondary" onClick={onCancel}>
-          Cancel
+          Cancelar
         </button>
         <button type="submit" className="primary" disabled={busy || !title}>
-          Create routine
+          Crear rutina
         </button>
       </div>
     </form>

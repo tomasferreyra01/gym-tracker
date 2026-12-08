@@ -51,7 +51,7 @@ describe('push', () => {
   it.each([[null], ['ok'], [[]], [{}], [{ rejected: [], current: [] }]])('does not take %j as a confirmation', async (data) => {
     const client = createFakeClient();
     client.reply = { status: 200, error: null, data };
-    await expect(createSupabaseSyncGateway(client).push([upsert])).rejects.toMatchObject({ permanent: false, message: 'Sync was not confirmed by the server' });
+    await expect(createSupabaseSyncGateway(client).push([upsert])).rejects.toMatchObject({ permanent: false, message: 'El servidor no confirmó la sincronización' });
   });
 });
 
@@ -93,7 +93,7 @@ describe('pull', () => {
   it('refuses a reply that is not a pull result', async () => {
     const client = createFakeClient();
     client.reply = { status: 200, error: null, data: { cursor: '1' } };
-    await expect(createSupabaseSyncGateway(client).pull()).rejects.toThrow('not confirmed');
+    await expect(createSupabaseSyncGateway(client).pull()).rejects.toThrow('no confirmó');
   });
 });
 
@@ -128,15 +128,15 @@ describe('errors', () => {
   ])('treats %s as a permanent "sign in again"', async (_name, reply) => {
     for (const error of await failing(reply)) {
       expect(error).toBeInstanceOf(SyncError);
-      expect(error).toMatchObject({ permanent: true, message: 'Sign in again to keep syncing' });
+      expect(error).toMatchObject({ permanent: true, message: 'Iniciá sesión de nuevo para seguir sincronizando' });
     }
   });
 
   it.each([
-    ['no answer', { status: 0, error: { message: 'FetchError: Failed to fetch', code: '' } }, 'Network error (FetchError: Failed to fetch)'],
-    ['a server failure', { status: 503, error: { message: 'down' } }, 'Sync server answered HTTP 503'],
-    ['a timeout', { status: 408, error: { message: 'slow' } }, 'Sync server answered HTTP 408'],
-    ['rate limiting', { status: 429, error: { message: 'slow down' } }, 'Sync server answered HTTP 429'],
+    ['no answer', { status: 0, error: { message: 'FetchError: Failed to fetch', code: '' } }, 'Error de red (FetchError: Failed to fetch)'],
+    ['a server failure', { status: 503, error: { message: 'down' } }, 'El servidor de sincronización respondió HTTP 503'],
+    ['a timeout', { status: 408, error: { message: 'slow' } }, 'El servidor de sincronización respondió HTTP 408'],
+    ['rate limiting', { status: 429, error: { message: 'slow down' } }, 'El servidor de sincronización respondió HTTP 429'],
   ])('treats %s as transient', async (_name, reply, message) => {
     for (const error of await failing(reply)) expect(error).toMatchObject({ name: 'SyncError', permanent: false, message });
   });
@@ -153,7 +153,7 @@ describe('errors', () => {
   it('treats a thrown request failure as transient', async () => {
     const client = createFakeClient();
     client.throwNext = new TypeError('Load failed');
-    await expect(createSupabaseSyncGateway(client).pull()).rejects.toMatchObject({ permanent: false, message: 'Network error (Load failed)' });
+    await expect(createSupabaseSyncGateway(client).pull()).rejects.toMatchObject({ permanent: false, message: 'Error de red (Load failed)' });
   });
 });
 
@@ -188,7 +188,7 @@ describe('a rejected session', () => {
     const client = createFakeClient();
     client.reply = expired;
     const auth = createFakeAuth(renewed);
-    await expect(createSupabaseSyncGateway(client, auth).pull()).rejects.toMatchObject({ permanent: true, message: 'Sign in again to keep syncing' });
+    await expect(createSupabaseSyncGateway(client, auth).pull()).rejects.toMatchObject({ permanent: true, message: 'Iniciá sesión de nuevo para seguir sincronizando' });
     expect(auth.refreshes).toBe(1);
     expect(client.calls).toHaveLength(2); // one retry, no loop
   });
@@ -226,7 +226,7 @@ describe('a rejected session', () => {
 describe('without a Supabase project', () => {
   it('refuses every call permanently', async () => {
     for (const attempt of [unavailableSyncGateway.push([]), unavailableSyncGateway.pull(), unavailableSyncGateway.ping()]) {
-      await expect(attempt).rejects.toMatchObject({ permanent: true, message: expect.stringContaining('not available') });
+      await expect(attempt).rejects.toMatchObject({ permanent: true, message: expect.stringContaining('no están disponibles') });
     }
   });
 });

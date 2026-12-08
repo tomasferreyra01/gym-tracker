@@ -16,7 +16,7 @@ function set(next: Notice | null) {
 }
 
 function describe(error: unknown): string {
-  if (error instanceof DOMException && error.name === 'QuotaExceededError') return 'the device is out of storage space';
+  if (error instanceof DOMException && error.name === 'QuotaExceededError') return 'el dispositivo se quedó sin espacio';
   return error instanceof Error ? error.message || error.name : String(error);
 }
 
@@ -34,7 +34,7 @@ export const notices = {
   reportError(error: unknown) {
     console.error(error);
     // A pending "reload" notice explains the failure better than the error it causes.
-    if (!current?.reload) set({ text: `Couldn't save your last change (${describe(error)}). Check it and try again.` });
+    if (!current?.reload) set({ text: `No se pudo guardar tu último cambio (${describe(error)}). Revisalo y probá de nuevo.` });
   },
 };
 

@@ -15,13 +15,13 @@ describe('set labels', () => {
       makeSet({ id: 'l2', side: 'left', setNumber: 2 }),
     ];
     const labels = setLabels(sets);
-    expect([labels.get('l1'), labels.get('r1'), labels.get('l2')]).toEqual(['L1', 'R1', 'L2']);
-    expect(nextSetLabel(sets, 'right')).toBe('R2');
-    expect(nextSetLabel(sets, 'left')).toBe('L3');
+    expect([labels.get('l1'), labels.get('r1'), labels.get('l2')]).toEqual(['I1', 'D1', 'I2']);
+    expect(nextSetLabel(sets, 'right')).toBe('D2');
+    expect(nextSetLabel(sets, 'left')).toBe('I3');
   });
   it('tells apart two sets that share a stored number (older side edits)', () => {
     const sets = [makeSet({ id: 'a', side: 'left', setNumber: 1, createdAt: 1 }), makeSet({ id: 'b', side: 'left', setNumber: 1, createdAt: 2 })];
-    expect([...setLabels(sets).values()]).toEqual(['L1', 'L2']);
+    expect([...setLabels(sets).values()]).toEqual(['I1', 'I2']);
   });
 });
 
@@ -56,7 +56,7 @@ describe('drop sets', () => {
       makeSet({ id: 'rd', side: 'right', setNumber: 1, drop: 1, createdAt: 3 }),
     ];
     expect(groupSets(uni).map((g) => [g.main.id, g.drops.map((d) => d.id)])).toEqual([['l1', []], ['r1', ['rd']]]);
-    expect(nextSetLabel(uni, 'right')).toBe('R2');
+    expect(nextSetLabel(uni, 'right')).toBe('D2');
   });
   it('gives a drop to the set logged before it when two sets share a number', () => {
     const merged = [

@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { useServices, useSyncStatus } from '../services';
 
 const PHASE_LABELS = {
-  disabled: 'Sign in to back up your training',
-  idle: 'Up to date',
-  syncing: 'Syncing…',
-  offline: 'Offline — will sync when back online',
+  disabled: 'Iniciá sesión para respaldar tu entrenamiento',
+  idle: 'Al día',
+  syncing: 'Sincronizando…',
+  offline: 'Sin conexión: se sincroniza al volver',
   error: 'Error',
 } as const;
 
@@ -29,20 +29,20 @@ export function SyncSettings() {
     }
   };
 
-  const pendingLabel = status.pending === 1 ? '1 set waiting' : `${status.pending} sets waiting`;
+  const pendingLabel = status.pending === 1 ? '1 serie esperando' : `${status.pending} series esperando`;
   const statusLabel =
     status.phase === 'idle' && status.pending > 0
       ? pendingLabel
       : status.phase === 'error' && status.stopped
-        ? 'Paused — see the error below, then Sync now'
+        ? 'En pausa: mirá el error de abajo y tocá Sincronizar ahora'
         : PHASE_LABELS[status.phase];
 
   return (
     <section className="section">
-      <h2 className="section-label">Sync</h2>
+      <h2 className="section-label">Sincronización</h2>
       <div className="form-actions">
         <button type="button" className="secondary" disabled={busy || status.phase === 'disabled' || status.phase === 'syncing'} onClick={onSync}>
-          Sync now
+          Sincronizar ahora
         </button>
       </div>
       {message && (
@@ -52,37 +52,37 @@ export function SyncSettings() {
       )}
       <dl className="group kv-list">
         <div className="kv">
-          <dt>Status</dt>
+          <dt>Estado</dt>
           <dd>{statusLabel}</dd>
         </div>
         <div className="kv">
-          <dt>Last sync</dt>
-          <dd>{status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString() : 'Never'}</dd>
+          <dt>Última sincronización</dt>
+          <dd>{status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString('es-AR') : 'Nunca'}</dd>
         </div>
         <div className="kv">
-          <dt>Pending</dt>
+          <dt>Pendientes</dt>
           <dd>{status.pending}</dd>
         </div>
         {status.rejectedSets > 0 && (
           <div className="kv">
-            <dt>Not accepted</dt>
+            <dt>No aceptadas</dt>
             <dd className="sync-error">
-              {status.rejectedSets} {status.rejectedSets === 1 ? 'set was' : 'sets were'} refused by the server
-              {status.rejectedReason ? ` (${status.rejectedReason})` : ''} and {status.rejectedSets === 1 ? 'is' : 'are'} only on this device
+              {status.rejectedSets === 1 ? '1 serie fue rechazada' : `${status.rejectedSets} series fueron rechazadas`} por el servidor
+              {status.rejectedReason ? ` (${status.rejectedReason})` : ''} y {status.rejectedSets === 1 ? 'está' : 'están'} solo en este dispositivo
             </dd>
           </div>
         )}
         {status.ignoredRows > 0 && (
           <div className="kv">
-            <dt>Ignored rows</dt>
+            <dt>Filas ignoradas</dt>
             <dd className="sync-error">
-              {status.ignoredRows} from your account {status.ignoredRows === 1 ? 'is not a valid set' : 'are not valid sets'} and {status.ignoredRows === 1 ? 'was' : 'were'} skipped
+              {status.ignoredRows === 1 ? '1 fila de tu cuenta no es una serie válida y se omitió' : `${status.ignoredRows} filas de tu cuenta no son series válidas y se omitieron`}
             </dd>
           </div>
         )}
         {status.lastError && (
           <div className="kv">
-            <dt>Last error</dt>
+            <dt>Último error</dt>
             <dd className="sync-error">{status.lastError}</dd>
           </div>
         )}

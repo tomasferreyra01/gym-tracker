@@ -98,13 +98,13 @@ export function createAccountService(auth: AuthGateway, deps: AccountDeps = {}) 
 
     async requestCode(email: string): Promise<void> {
       const address = email.trim();
-      if (!EMAIL.test(address)) throw new AuthError('Enter a valid email address.', 'invalid-email');
+      if (!EMAIL.test(address)) throw new AuthError('Ingresá un mail válido.', 'invalid-email');
       await auth.requestCode(address);
     },
 
     async verifyCode(email: string, code: string): Promise<void> {
       const token = code.replace(/\s/g, '');
-      if (!CODE.test(token)) throw new AuthError('Enter the 6-digit code from the email.', 'invalid-code');
+      if (!CODE.test(token)) throw new AuthError('Ingresá el código de 6 dígitos del mail.', 'invalid-code');
       await auth.verifyCode(email.trim(), token);
       setUser(await auth.currentUser());
     },

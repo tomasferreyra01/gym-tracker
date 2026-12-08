@@ -111,8 +111,8 @@ describe('compareSets', () => {
     const today = [makeSet({ id: 'tr', side: 'right' })];
     const rows = compareSets(today, previous);
     expect(rows.map((r) => [r.label, r.today?.id, r.previous?.id])).toEqual([
-      ['L1', undefined, 'pl'],
-      ['R1', 'tr', 'pr'],
+      ['I1', undefined, 'pl'],
+      ['D1', 'tr', 'pr'],
     ]);
   });
 });

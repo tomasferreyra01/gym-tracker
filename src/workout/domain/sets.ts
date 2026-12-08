@@ -39,11 +39,18 @@ export function groupSets(sets: SetEntry[]): SetGroup[] {
   return groups.sort((a, b) => bySetOrder(a.main, b.main));
 }
 
-const SIDE_PREFIX: Record<Side, string> = { both: '', left: 'L', right: 'R' };
+/** Display prefix of a side in a set label: "I" is izquierda (left), "D" derecha (right). */
+export const SIDE_PREFIX: Record<Side, string> = { both: '', left: 'I', right: 'D' };
+
+/** Orders set labels as both sides' sets first, then left, then right, each by position (independent of the prefix letters). */
+export function compareLabels(a: string, b: string): number {
+  const rank = (label: string) => (label.startsWith(SIDE_PREFIX.left) ? 1 : label.startsWith(SIDE_PREFIX.right) ? 2 : 0);
+  return rank(a) - rank(b) || a.localeCompare(b, 'en', { numeric: true });
+}
 
 /**
  * What to call each set of one exercise on one day: its position among the sets of the same side
- * ("1", "2", "L1", "R2"). The stored `setNumber` only orders them: deleting a middle set leaves a
+ * ("1", "2", "I1", "D2"). The stored `setNumber` only orders them: deleting a middle set leaves a
  * gap in it, and the gap must not show. Drops carry no label of their own: they are part of a set.
  */
 export function setLabels(sets: SetEntry[]): Map<string, string> {

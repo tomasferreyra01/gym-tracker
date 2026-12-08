@@ -45,8 +45,8 @@ export function AccountSettings() {
   if (state.status === 'unavailable') {
     return (
       <section className="section">
-        <h2 className="section-label">Account</h2>
-        <p className="section-note">Accounts are not available in this build. Logging works as usual and stays on this device.</p>
+        <h2 className="section-label">Cuenta</h2>
+        <p className="section-note">Las cuentas no están disponibles en esta versión. Registrar funciona como siempre y queda en este dispositivo.</p>
       </section>
     );
   }
@@ -54,9 +54,9 @@ export function AccountSettings() {
   if (state.status === 'loading' || state.status === 'session-pending') {
     return (
       <section className="section">
-        <h2 className="section-label">Account</h2>
+        <h2 className="section-label">Cuenta</h2>
         <p className="section-note" role="status">
-          {state.status === 'loading' ? 'Restoring your session…' : 'You are offline. Your session refreshes when you are back online.'}
+          {state.status === 'loading' ? 'Restaurando tu sesión…' : 'Estás sin conexión. Tu sesión se renueva cuando vuelvas a conectarte.'}
         </p>
       </section>
     );
@@ -65,34 +65,34 @@ export function AccountSettings() {
   if (state.status === 'signed-in') {
     return (
       <section className="section">
-        <h2 className="section-label">Account</h2>
+        <h2 className="section-label">Cuenta</h2>
         <dl className="group kv-list">
           <div className="kv">
-            <dt>Signed in as</dt>
+            <dt>Sesión iniciada como</dt>
             <dd>{state.user.email}</dd>
           </div>
         </dl>
         {unsynced === null ? (
           <button type="button" className="danger sync-save" disabled={busy} onClick={() => void signOut(false)}>
-            Sign out
+            Cerrar sesión
           </button>
         ) : (
           <>
             <p className="muted sync-message sync-error" role="alert">
-              {unsynced === 1 ? '1 set has' : `${unsynced} sets have`} not been backed up yet. Signing out now deletes {unsynced === 1 ? 'it' : 'them'} from
-              this device for good.
+              {unsynced === 1 ? 'Todavía no se respaldó 1 serie' : `Todavía no se respaldaron ${unsynced} series`}. Si cerrás sesión ahora, se {unsynced === 1 ? 'borra' : 'borran'} de
+              este dispositivo para siempre.
             </p>
             <div className="form-actions">
               <button type="button" className="secondary" disabled={busy} onClick={() => setUnsynced(null)}>
-                Cancel
+                Cancelar
               </button>
               <button type="button" className="danger" disabled={busy} onClick={() => void signOut(true)}>
-                Sign out and delete
+                Cerrar sesión y borrar
               </button>
             </div>
           </>
         )}
-        <p className="section-note">Signing out removes your sets from this device. They stay in your account.</p>
+        <p className="section-note">Al cerrar sesión, tus series se quitan de este dispositivo. Quedan en tu cuenta.</p>
         {error && (
           <p className="muted sync-message sync-error" role="alert">
             {error}

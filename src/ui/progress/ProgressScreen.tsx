@@ -15,11 +15,11 @@ import { Segmented } from '../shared/Segmented';
 import { UNITS } from '../log/SetForm';
 import { BarChart, LineChart } from './charts';
 
-const HERO_LABEL = { e1rm: 'Best estimated 1RM', weight: 'Heaviest', reps: 'Most reps in a set' } as const;
+const HERO_LABEL = { e1rm: 'Mejor 1RM estimado', weight: 'Más pesado', reps: 'Más repeticiones en una serie' } as const;
 
 const SCOPES = [
-  { value: 'exercise' as const, label: 'This exercise' },
-  { value: 'all' as const, label: 'All exercises' },
+  { value: 'exercise' as const, label: 'Este ejercicio' },
+  { value: 'all' as const, label: 'Todos los ejercicios' },
 ];
 
 /** Container: loads every set once, derives all series/records with the domain stats functions. */
@@ -53,14 +53,14 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
   const records = useMemo(() => (sets && exercise ? exerciseRecords(sets, exercise) : undefined), [sets, exercise]);
   const volume = useMemo(() => (sets ? weeklyVolume(sets, scope === 'exercise' ? exercise : undefined).slice(-12) : []), [sets, exercise, scope]);
 
-  if (!sets) return <p className="muted pad">Loading…</p>;
+  if (!sets) return <p className="muted pad">Cargando…</p>;
   if (!exercise) {
     return (
       <div className="screen">
         <header className="screen-head">
-          <h1>Progress</h1>
+          <h1>Progreso</h1>
         </header>
-        <p className="empty">Log a few sets to see your progress.</p>
+        <p className="empty">Registrá unas series para ver tu progreso.</p>
       </div>
     );
   }
@@ -99,7 +99,7 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
   const otherRecords = [
     metric !== 'e1rm' && records?.bestE1rm && (
       <div className="stat" key="e1rm">
-        <span className="stat-label">Best est. 1RM</span>
+        <span className="stat-label">Mejor 1RM est.</span>
         <span className="stat-value">
           {shown(records.bestE1rm.e1rmKg)}
           <small>{u}</small>
@@ -112,7 +112,7 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
     ),
     metric !== 'weight' && records?.heaviest && (
       <div className="stat" key="heaviest">
-        <span className="stat-label">Heaviest</span>
+        <span className="stat-label">Más pesado</span>
         <span className="stat-value">
           {shown(records.heaviest.weightKg)}
           <small>{u}</small>
@@ -125,7 +125,7 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
     ),
     metric !== 'reps' && records?.mostReps && (
       <div className="stat" key="reps">
-        <span className="stat-label">Most reps</span>
+        <span className="stat-label">Más repeticiones</span>
         <span className="stat-value">{records.mostReps.reps}</span>
         <span className="stat-meta">
           {records.mostReps.weightKg > 0 ? `${shown(records.mostReps.weightKg)}${u} · ` : ''}
@@ -139,20 +139,20 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
   return (
     <div className="screen">
       <header className="screen-head">
-        <h1>Progress</h1>
+        <h1>Progreso</h1>
       </header>
       <div className="screen-bar">
-        <button type="button" className="exercise-pick" aria-label={`Exercise: ${exercise}. Change`} onClick={() => setPicking(true)}>
+        <button type="button" className="exercise-pick" aria-label={`Ejercicio: ${exercise}. Cambiar`} onClick={() => setPicking(true)}>
           <span className="exercise-pick-name">{exercise}</span>
           <ChevronDownIcon size={18} />
         </button>
-        <Segmented small label="Unit" options={UNITS} value={unit} onChange={setUnit} />
+        <Segmented small label="Unidad" options={UNITS} value={unit} onChange={setUnit} />
       </div>
 
-      {series.length === 0 && <p className="empty">No sets logged for {exercise} yet.</p>}
+      {series.length === 0 && <p className="empty">Todavía no registraste series de {exercise}.</p>}
 
       {best && (
-        <section className="hero progress-hero" aria-label="Best">
+        <section className="hero progress-hero" aria-label="Mejor marca">
           <span className="hero-label">
             {HERO_LABEL[metric]} {metric !== 'weight' && <span className="pr-badge">PR</span>}
           </span>
@@ -164,7 +164,7 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
           {change !== undefined && (
             <span className={`hero-delta trend-${change > 0 ? 'up' : 'flat'}`}>
               <TrendGlyph trend={change > 0 ? 'up' : 'flat'} size={14} />
-              {change > 0 ? `${amount(change)}${metric === 'reps' ? ' reps' : ` ${u}`} in 4 weeks` : 'No change in 4 weeks'}
+              {change > 0 ? `${amount(change)}${metric === 'reps' ? ' reps' : ` ${u}`} en 4 semanas` : 'Sin cambios en 4 semanas'}
             </span>
           )}
         </section>
@@ -172,28 +172,28 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
 
       {otherRecords.length > 0 && (
         <section className="section">
-          <h2 className="section-label">Records</h2>
+          <h2 className="section-label">Récords</h2>
           <div className="group stats">{otherRecords}</div>
         </section>
       )}
 
       {series.length > 0 && weighted && (
         <section className="section">
-          <h2 className="section-label">Strength over time</h2>
+          <h2 className="section-label">Fuerza en el tiempo</h2>
           <div className="group chart-group">
             <div className="legend">
-              <span className="legend-item s1">Top weight</span>
-              <span className="legend-item s2">Est. 1RM</span>
+              <span className="legend-item s1">Peso máximo</span>
+              <span className="legend-item s2">1RM est.</span>
               <span className="legend-unit">{u}</span>
             </div>
             <LineChart
               key={exercise}
-              ariaLabel={`Top weight and estimated 1RM per session for ${exercise}`}
+              ariaLabel={`Peso máximo y 1RM estimado por sesión de ${exercise}`}
               labels={series.map((s) => fmtDate(s.date))}
               unit={u}
               series={[
                 { name: 'Est. 1RM', className: 'series-2', values: series.map((s) => (s.e1rmKg === null ? null : conv(s.e1rmKg))) },
-                { name: 'Top weight', className: 'series-1', values: series.map((s) => conv(s.topWeightKg)) },
+                { name: 'Peso máximo', className: 'series-1', values: series.map((s) => conv(s.topWeightKg)) },
               ]}
             />
           </div>
@@ -202,16 +202,16 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
 
       {series.length > 0 && !weighted && (
         <section className="section">
-          <h2 className="section-label">Reps over time</h2>
+          <h2 className="section-label">Repeticiones en el tiempo</h2>
           <div className="group chart-group">
             <div className="legend">
-              <span className="legend-item s1">Most reps in a set</span>
+              <span className="legend-item s1">Más repeticiones en una serie</span>
             </div>
             <LineChart
               key={exercise}
-              ariaLabel={`Most reps in a set per session for ${exercise}`}
+              ariaLabel={`Más repeticiones en una serie por sesión de ${exercise}`}
               labels={series.map((s) => fmtDate(s.date))}
-              series={[{ name: 'Reps', className: 'series-1', values: series.map((s) => s.topReps) }]}
+              series={[{ name: 'Repeticiones', className: 'series-1', values: series.map((s) => s.topReps) }]}
             />
           </div>
         </section>
@@ -219,7 +219,7 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
 
       {records && records.repsAtWeight.length > 0 && (
         <section className="section">
-          <h2 className="section-label">Most reps at a weight</h2>
+          <h2 className="section-label">Más repeticiones con un peso</h2>
           <dl className="group kv-list">
             {records.repsAtWeight.slice(0, 6).map((r) => (
               <div className="kv" key={`${r.unit}${r.weight}`}>
@@ -236,24 +236,24 @@ export function ProgressScreen({ active, dataVersion }: { active: boolean; dataV
 
       {(series.length > 0 || scope === 'all') && (
         <section className="section">
-          <h2 className="section-label">Weekly volume</h2>
-          <Segmented small label="Volume scope" options={SCOPES} value={scope} onChange={setScope} />
+          <h2 className="section-label">Volumen semanal</h2>
+          <Segmented small label="Alcance del volumen" options={SCOPES} value={scope} onChange={setScope} />
           <div className="group chart-group">
             {volume.some((v) => v.volumeKg > 0) ? (
-              <BarChart ariaLabel="Weekly training volume" labels={volume.map((v) => fmtDate(v.weekStart))} values={volume.map((v) => conv(v.volumeKg))} />
+              <BarChart ariaLabel="Volumen de entrenamiento semanal" labels={volume.map((v) => fmtDate(v.weekStart))} values={volume.map((v) => conv(v.volumeKg))} />
             ) : (
-              <p className="empty">No weighted volume yet.</p>
+              <p className="empty">Todavía no hay volumen con peso.</p>
             )}
           </div>
           <p className="section-note">
-            {u} × reps · last {volume.length} weeks · weeks start on Monday
+            {u} × reps · últimas {volume.length} semanas · las semanas empiezan el lunes
           </p>
         </section>
       )}
 
       {picking && (
         <ExercisePicker
-          title="Exercise"
+          title="Ejercicio"
           catalog={catalog}
           allowCreate={false}
           onPick={(name) => {

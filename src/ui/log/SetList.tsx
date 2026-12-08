@@ -95,7 +95,7 @@ export function SetList({ sets, unilateral = false, onChanged, onEditing, freshI
     const { draft, unit } = editing;
     if (editing.mode === 'drop') {
       const drop = await workout.logDrop(editing.id, { weight: draft.weight, unit, reps: draft.reps, rir: draft.rir, note: draft.note.trim() || undefined });
-      if (!drop) throw new Error('The drop could not be added: its set is gone or already has the most drops a set can have');
+      if (!drop) throw new Error('No se pudo agregar el drop: su serie ya no existe o ya tiene la cantidad máxima de drops');
       onDropLogged?.(drop);
     } else {
       await workout.updateSet(editing.id, { weight: draft.weight, unit, reps: draft.reps, side: draft.side, rir: draft.rir, note: draft.note.trim() });
@@ -126,13 +126,13 @@ export function SetList({ sets, unilateral = false, onChanged, onEditing, freshI
           const dropNo = drops.indexOf(target) + 1;
           return (
             <li key={main.id} className="editing">
-              {drops.length > 0 && <p className="form-caption">{dropNo > 0 ? `Set ${label} · drop ${dropNo}` : `Set ${label} · first part`}</p>}
+              {drops.length > 0 && <p className="form-caption">{dropNo > 0 ? `Serie ${label} · drop ${dropNo}` : `Serie ${label} · primera parte`}</p>}
               <SetForm
                 draft={mine.draft}
                 unit={mine.unit}
                 // A drop stays on the side of its set.
                 unilateral={dropNo === 0 && (unilateral || main.side !== 'both')}
-                submitLabel="Save"
+                submitLabel="Guardar"
                 busy={busy}
                 onChange={(draft) => setEditing({ ...mine, draft })}
                 // Relabels the number as typed: this is for a set logged under the wrong unit.
@@ -151,7 +151,7 @@ export function SetList({ sets, unilateral = false, onChanged, onEditing, freshI
             <div className="set-row">
               <span className="set-no">{label}</span>
               <span className="set-chain">
-                <button type="button" className="set-seg set-main" aria-label={`Edit set ${label}: ${fmtSet({ ...main, side: 'both' })}`} onClick={() => edit(g, main)}>
+                <button type="button" className="set-seg set-main" aria-label={`Editar serie ${label}: ${fmtSet({ ...main, side: 'both' })}`} onClick={() => edit(g, main)}>
                   {fmtSet({ ...main, side: 'both' })}
                 </button>
                 {drops.map((d, i) => (
@@ -159,7 +159,7 @@ export function SetList({ sets, unilateral = false, onChanged, onEditing, freshI
                     <span className="set-arrow" aria-hidden="true">
                       →
                     </span>
-                    <button type="button" className="set-seg set-drop" aria-label={`Edit drop ${i + 1} of set ${label}: ${fmtSet({ ...d, side: 'both' })}`} onClick={() => edit(g, d)}>
+                    <button type="button" className="set-seg set-drop" aria-label={`Editar drop ${i + 1} de la serie ${label}: ${fmtSet({ ...d, side: 'both' })}`} onClick={() => edit(g, d)}>
                       {fmtDrop(d, drops[i - 1] ?? main)}
                     </button>
                   </Fragment>
@@ -170,12 +170,12 @@ export function SetList({ sets, unilateral = false, onChanged, onEditing, freshI
                 {main.rir !== undefined ? `RIR ${main.rir}` : ''} {main.note ?? ''}
               </span>
               {prIds?.has(main.id) && (
-                <span className="pr-badge" title="Personal record">
+                <span className="pr-badge" title="Récord personal">
                   PR
                 </span>
               )}
               {quickDrop && canDrop && !mine && (
-                <button type="button" className="drop-add" aria-label={`Add a drop to set ${label}`} onClick={() => startDrop(g)}>
+                <button type="button" className="drop-add" aria-label={`Agregar un drop a la serie ${label}`} onClick={() => startDrop(g)}>
                   <PlusIcon size={14} />
                   Drop
                 </button>
@@ -184,9 +184,9 @@ export function SetList({ sets, unilateral = false, onChanged, onEditing, freshI
             {mine?.mode === 'drop' && (
               <div className="drop-form">
                 <p className="form-caption">
-                  Drop {drops.length + 1} of set {label}
+                  Drop {drops.length + 1} de la serie {label}
                 </p>
-                <SetForm draft={mine.draft} unit={mine.unit} unilateral={false} submitLabel="Add drop" busy={busy} onChange={(draft) => setEditing({ ...mine, draft })} onSubmit={() => run(save)} onCancel={() => setEditing(null)} />
+                <SetForm draft={mine.draft} unit={mine.unit} unilateral={false} submitLabel="Agregar drop" busy={busy} onChange={(draft) => setEditing({ ...mine, draft })} onSubmit={() => run(save)} onCancel={() => setEditing(null)} />
               </div>
             )}
           </li>

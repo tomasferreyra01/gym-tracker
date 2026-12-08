@@ -42,7 +42,7 @@ export function App() {
     return (
       <>
         <NoticeBanner />
-        <p className="muted pad">Could not open local storage: {error}</p>
+        <p className="muted pad">No se pudo abrir el almacenamiento local: {error}</p>
       </>
     );
   }
@@ -80,7 +80,7 @@ function LoadingScreen() {
   return (
     <main className="signin">
       <p className="muted signin-loading" role="status">
-        Loading…
+        Cargando…
       </p>
     </main>
   );
@@ -105,11 +105,11 @@ function NoticeBanner() {
       <span>{notice.text}</span>
       {notice.reload ? (
         <button type="button" onClick={() => window.location.reload()}>
-          Reload
+          Recargar
         </button>
       ) : (
         <button type="button" onClick={notices.dismiss}>
-          Dismiss
+          Cerrar
         </button>
       )}
     </div>

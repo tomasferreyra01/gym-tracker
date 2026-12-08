@@ -10,7 +10,7 @@ import { useServices } from '../services';
 const PAGE = 20;
 
 function fmtLongDate(date: string): string {
-  return fromLocalDate(date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  return fromLocalDate(date).toLocaleDateString('es-AR', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 /** Container: sessions newest first; tapping a set opens the same edit form used on the Log tab. */
@@ -38,11 +38,11 @@ export function HistoryScreen({ active, dataVersion }: { active: boolean; dataVe
   return (
     <div className="screen">
       <header className="screen-head">
-        <h1>History</h1>
+        <h1>Historial</h1>
       </header>
       {sessions !== null && sessions.length > 0 && <WeekStrip days={trainedDays} />}
-      {sessions === null && <p className="empty">Loading…</p>}
-      {sessions?.length === 0 && <p className="empty">No sets logged yet.</p>}
+      {sessions === null && <p className="empty">Cargando…</p>}
+      {sessions?.length === 0 && <p className="empty">Todavía no registraste series.</p>}
       {sessions?.slice(0, shown).map((day) => (
         <section key={day.date} className="section">
           <div className="group session-card">
@@ -58,20 +58,20 @@ export function HistoryScreen({ active, dataVersion }: { active: boolean; dataVe
       ))}
       {sessions && sessions.length > shown && (
         <button type="button" className="secondary more-btn" onClick={() => setShown(shown + PAGE)}>
-          Show older sessions
+          Mostrar sesiones anteriores
         </button>
       )}
     </div>
   );
 }
 
-const WEEKDAY = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+const WEEKDAY = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
 
 /** The last seven days at a glance: a dot per trained day, today in the accent. */
 function WeekStrip({ days }: { days: StripDay[] }) {
   const trained = days.filter((d) => d.trained).length;
   return (
-    <div className="group week-strip" role="img" aria-label={`${trained} of the last ${days.length} days trained`}>
+    <div className="group week-strip" role="img" aria-label={`Entrenaste ${trained} de los últimos ${days.length} días`}>
       {days.map((d) => (
         <span key={d.date} className={`week-day${d.trained ? ' trained' : ''}${d.today ? ' today' : ''}`}>
           <span className="week-letter">{WEEKDAY[fromLocalDate(d.date).getDay()]}</span>
@@ -87,28 +87,28 @@ function SessionHead({ day, title, prIds }: { day: SessionGroup; title?: string;
   const volume = fmtVolume(stats.volumeKg);
   return (
     <header className="session-head">
-      <h2 className="session-title">{title ?? 'Session'}</h2>
+      <h2 className="session-title">{title ?? 'Sesión'}</h2>
       <p className="session-date">{fmtLongDate(day.date)}</p>
       <dl className="session-stats">
         {stats.durationMs !== undefined && (
           <div>
-            <dt>Time</dt>
+            <dt>Tiempo</dt>
             <dd>{fmtDuration(stats.durationMs)}</dd>
           </div>
         )}
         <div>
-          <dt>Volume</dt>
+          <dt>Volumen</dt>
           <dd>
             {volume.value}
             <small>{volume.unit}</small>
           </dd>
         </div>
         <div>
-          <dt>Sets</dt>
+          <dt>Series</dt>
           <dd>{stats.sets}</dd>
         </div>
         <div>
-          <dt>Records</dt>
+          <dt>Récords</dt>
           <dd className={stats.prCount > 0 ? 'accent' : undefined}>{stats.prCount}</dd>
         </div>
       </dl>

@@ -53,14 +53,14 @@ describe('requesting and verifying a code', () => {
   });
 
   it.each([
-    ['verify', { code: 'otp_expired', status: 403, message: 'Token has expired or is invalid' }, 'invalid-code', 'wrong or has expired'],
-    ['verify', { status: 403, message: 'x' }, 'invalid-code', 'wrong or has expired'],
-    ['request', { code: 'over_email_send_rate_limit', status: 429, message: 'x' }, 'rate-limited', 'Too many attempts'],
-    ['verify', { code: 'over_request_rate_limit', status: 429, message: 'x' }, 'rate-limited', 'Too many attempts'],
-    ['request', { code: 'otp_disabled', status: 422, message: 'Signups not allowed for otp' }, 'signups-disabled', 'not being accepted'],
-    ['request', { code: 'signup_disabled', status: 422, message: 'x' }, 'signups-disabled', 'not being accepted'],
-    ['request', { code: 'email_address_invalid', status: 400, message: 'x' }, 'invalid-email', 'not accepted'],
-    ['request', { name: 'AuthRetryableFetchError', status: 0, message: 'Failed to fetch' }, 'network', 'Could not reach'],
+    ['verify', { code: 'otp_expired', status: 403, message: 'Token has expired or is invalid' }, 'invalid-code', 'incorrecto o venció'],
+    ['verify', { status: 403, message: 'x' }, 'invalid-code', 'incorrecto o venció'],
+    ['request', { code: 'over_email_send_rate_limit', status: 429, message: 'x' }, 'rate-limited', 'Demasiados intentos'],
+    ['verify', { code: 'over_request_rate_limit', status: 429, message: 'x' }, 'rate-limited', 'Demasiados intentos'],
+    ['request', { code: 'otp_disabled', status: 422, message: 'Signups not allowed for otp' }, 'signups-disabled', 'no se aceptan cuentas nuevas'],
+    ['request', { code: 'signup_disabled', status: 422, message: 'x' }, 'signups-disabled', 'no se aceptan cuentas nuevas'],
+    ['request', { code: 'email_address_invalid', status: 400, message: 'x' }, 'invalid-email', 'No se aceptó ese mail'],
+    ['request', { name: 'AuthRetryableFetchError', status: 0, message: 'Failed to fetch' }, 'network', 'No se pudo conectar'],
     ['request', { status: 500, message: 'Database error' }, 'unknown', 'Database error'],
   ] as const)('maps a %s failure %j to %s', async (step, error, kind, text) => {
     const client = createFakeClient();

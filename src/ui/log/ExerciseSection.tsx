@@ -36,7 +36,7 @@ interface Props {
   onChanged: () => void;
 }
 
-const SPARK_LABEL = { e1rm: 'Estimated 1RM', weight: 'Top weight', reps: 'Most reps' } as const;
+const SPARK_LABEL = { e1rm: '1RM estimado', weight: 'Peso máximo', reps: 'Más repeticiones' } as const;
 
 /** Matches the collapse transition in styles.css. */
 const COLLAPSE_MS = 320;
@@ -158,7 +158,7 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
   const dropsById = new Map([...groups, ...groupSets(prev?.sets ?? [])].map((g) => [g.main.id, g.drops]));
   const cell = (s: SetEntry) => fmtSetChain({ ...s, side: 'both' }, dropsById.get(s.id) ?? []);
   const stepper = planned !== undefined && <PlannedStepper value={planned} done={done} busy={busy} onChange={plan} />;
-  const sparkLabel = card ? `${SPARK_LABEL[card.spark.metric]}, last ${card.spark.values.length} sessions` : '';
+  const sparkLabel = card ? `${SPARK_LABEL[card.spark.metric]}, últimas ${card.spark.values.length} sesiones` : '';
 
   return (
     <section ref={root} className={`exercise${expanded ? ' open' : ''}${complete ? ' done' : ''}`}>
@@ -167,7 +167,7 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
         <button type="button" className="exercise-toggle" aria-expanded={expanded} aria-label={exercise} onClick={onToggle} />
         <span className="exercise-status">
           {complete ? (
-            <span className="done-mark" role="img" aria-label="Done">
+            <span className="done-mark" role="img" aria-label="Hecho">
               <CheckIcon size={15} />
             </span>
           ) : (
@@ -179,9 +179,9 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
           <span className="exercise-summary">
             {planning && stepper ? (
               <>
-                <span className="exercise-count-label">{done} of</span>
+                <span className="exercise-count-label">{done} de</span>
                 {stepper}
-                <button type="button" className="count-close" aria-label="Close the set count" onClick={() => setPlanning(false)}>
+                <button type="button" className="count-close" aria-label="Cerrar el conteo de series" onClick={() => setPlanning(false)}>
                   <CheckIcon size={18} />
                 </button>
               </>
@@ -191,14 +191,14 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
                   type="button"
                   className="exercise-count"
                   disabled={planned === undefined}
-                  aria-label={`${done} of ${planned ?? '?'} sets logged. Change how many sets to do today`}
+                  aria-label={`${done} de ${planned ?? '?'} series registradas. Cambiar cuántas series hacer hoy`}
                   onClick={() => setPlanning(true)}
                 >
                   {done}/{planned ?? '–'}
                 </button>
                 {summary && <span className="exercise-sets">{summary}</span>}
                 {card !== undefined && card.prCount > 0 && (
-                  <span className="pr-badge" title="Personal record today">
+                  <span className="pr-badge" title="Récord personal de hoy">
                     PR
                   </span>
                 )}
@@ -217,7 +217,7 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
         {rendered && (
           <div className="exercise-body">
             <div className="prefs-row">
-              <Segmented small label="Unit" options={UNITS} value={unit} onChange={(u) => run(() => changePrefs({ unit: u }))} />
+              <Segmented small label="Unidad" options={UNITS} value={unit} onChange={(u) => run(() => changePrefs({ unit: u }))} />
               <button
                 type="button"
                 className={unilateral ? 'chip active' : 'chip'}
@@ -229,13 +229,13 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
               </button>
               <button type="button" className="chip" onClick={onSwap}>
                 <SwapIcon size={16} />
-                Swap
+                Cambiar
               </button>
             </div>
 
             {stepper && (
               <div className="plan-row">
-                <span className="plan-label">Sets today</span>
+                <span className="plan-label">Series de hoy</span>
                 {stepper}
               </div>
             )}
@@ -244,10 +244,10 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
               <table className="compare">
                 <thead>
                   <tr>
-                    <th scope="col" aria-label="Set" />
-                    <th scope="col">Last · {fmtDate(prev.date)}</th>
-                    <th scope="col">Today</th>
-                    <th scope="col" aria-label="Change" />
+                    <th scope="col" aria-label="Serie" />
+                    <th scope="col">Última · {fmtDate(prev.date)}</th>
+                    <th scope="col">Hoy</th>
+                    <th scope="col" aria-label="Cambio" />
                   </tr>
                 </thead>
                 <tbody>
@@ -262,7 +262,7 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
                 </tbody>
               </table>
             ) : (
-              <p className="prev">No previous session</p>
+              <p className="prev">Sin sesión anterior</p>
             )}
 
             <SetList
@@ -282,7 +282,7 @@ export function ExerciseSection({ service, date, routineId, exercise, sets, expa
                 draft={draft}
                 unit={unit}
                 unilateral={unilateral}
-                submitLabel={`Add set ${nextSetLabel(sets, addSide)}`}
+                submitLabel={`Agregar serie ${nextSetLabel(sets, addSide)}`}
                 busy={busy}
                 onChange={(d) => {
                   adjusted.current = true;

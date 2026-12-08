@@ -6,11 +6,11 @@ export function RestSettings() {
   const { targetSeconds } = useRestTimer();
   return (
     <section className="section">
-      <h2 className="section-label">Rest timer</h2>
+      <h2 className="section-label">Temporizador de descanso</h2>
       <div className="group rest-setting">
-        <Segmented label="Rest target" options={REST_OPTIONS} value={targetSeconds} onChange={restTimer.setTarget} />
+        <Segmented label="Descanso objetivo" options={REST_OPTIONS} value={targetSeconds} onChange={restTimer.setTarget} />
       </div>
-      <p className="section-note">Starts after every logged set and pulses once when the target is reached. Stored on this device only.</p>
+      <p className="section-note">Arranca después de cada serie registrada y pulsa una vez al llegar al objetivo. Se guarda solo en este dispositivo.</p>
     </section>
   );
 }

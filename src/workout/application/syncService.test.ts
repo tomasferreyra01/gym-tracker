@@ -494,7 +494,7 @@ describe('account ownership', () => {
         phase: 'error',
         stopped: true,
         pending: 2,
-        lastError: 'This device has unsynced sets from u1@example.com. Sign in with that account to upload them.',
+        lastError: 'Este dispositivo tiene series sin sincronizar de u1@example.com. Iniciá sesión con esa cuenta para subirlas.',
       });
       expect(await ids()).toEqual(['offline-1', 'offline-2', 'synced']);
       expect(await ports.syncState.load()).toMatchObject({ owner: 'u1', ownerEmail: 'u1@example.com' });
@@ -546,7 +546,7 @@ describe('account ownership', () => {
       await ports.sets.save(makeSet({ id: 'a' }));
       await ports.sets.save(makeSet({ id: 'b' }));
       userId = undefined;
-      await expect(sync.detachAccount()).rejects.toMatchObject({ permanent: true, message: expect.stringContaining('2 unsynced sets were kept') });
+      await expect(sync.detachAccount()).rejects.toMatchObject({ permanent: true, message: expect.stringContaining('Se conservaron 2 series sin sincronizar') });
       await expect(sync.detachAccount(1)).rejects.toBeInstanceOf(SyncError); // 1 confirmed, 2 now: a set was logged since
       expect(await ids()).toEqual(['a', 'b']);
       expect(await ports.outbox.count()).toBe(2);

@@ -1,5 +1,5 @@
 import { addDays } from './dates';
-import { bySetOrder, groupSets, mainSets, setLabels, type SetGroup } from './sets';
+import { bySetOrder, compareLabels, groupSets, mainSets, setLabels, type SetGroup } from './sets';
 import { epley1RM, exerciseSeries, setVolumeKg, type SessionGroup } from './stats';
 import type { RoutineId, SetEntry } from './types';
 import { normalizeName, toKg } from './units';
@@ -100,7 +100,7 @@ export function compareSets(today: SetEntry[], previous: SetEntry[]): SetCompari
   place(today, 'today');
   return [...rows.values()]
     .map((r) => ({ ...r, trend: r.today && r.previous ? classifyTrend(setScore(r.previous), setScore(r.today)) : undefined }))
-    .sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true }));
+    .sort((a, b) => compareLabels(a.label, b.label));
 }
 
 export interface ExerciseCard {

@@ -14,16 +14,16 @@ export function TodayHero({ summary, active }: { summary: TodaySummary; active: 
   const unit = fmtVolume(volumeKg).unit;
   const trend = volumeChange === undefined ? undefined : classifyTrend(1, 1 + volumeChange);
   return (
-    <section className="hero" aria-label="Today">
-      <ProgressRing progress={progress} size={104} stroke={9} label={`${setsDone} of ${setsPlanned} sets done`}>
+    <section className="hero" aria-label="Hoy">
+      <ProgressRing progress={progress} size={104} stroke={9} label={`${setsDone} de ${setsPlanned} series hechas`}>
         <span className="hero-ring-num">
           <CountUp value={setsDone} format={whole} />
         </span>
-        <span className="hero-ring-sub">of {setsPlanned} sets</span>
+        <span className="hero-ring-sub">de {setsPlanned} series</span>
       </ProgressRing>
       <div className="hero-stats">
         <div className="hero-stat hero-volume">
-          <span className="hero-label">Volume</span>
+          <span className="hero-label">Volumen</span>
           <span className="hero-value">
             <CountUp value={volumeKg} format={(kg) => (unit === 't' ? (kg / 1000).toFixed(1) : whole(kg))} />
             <small>{unit}</small>
@@ -31,21 +31,21 @@ export function TodayHero({ summary, active }: { summary: TodaySummary; active: 
           {trend && volumeChange !== undefined && (
             <span className={`hero-delta trend-${trend}`}>
               <TrendGlyph trend={trend} size={14} />
-              {trend === 'flat' ? 'Level with last time' : `${fmtPercent(volumeChange)} vs last time`}
+              {trend === 'flat' ? 'Igual que la última vez' : `${fmtPercent(volumeChange)} vs. la última vez`}
             </span>
           )}
         </div>
         <div className="hero-row">
           {startedAt !== undefined && lastSetAt !== undefined && (
             <div className="hero-stat">
-              <span className="hero-label">Time</span>
+              <span className="hero-label">Tiempo</span>
               <span className="hero-value small">
                 <SessionClock startedAt={startedAt} lastSetAt={lastSetAt} active={active} />
               </span>
             </div>
           )}
           <div className="hero-stat">
-            <span className="hero-label">Records</span>
+            <span className="hero-label">Récords</span>
             <span className={prCount > 0 ? 'hero-value small accent' : 'hero-value small'}>
               <CountUp value={prCount} format={whole} />
             </span>

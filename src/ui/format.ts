@@ -1,13 +1,13 @@
 import type { DayKey, SetEntry } from '../workout/domain/types';
 
-export const DAY_SHORT: Record<DayKey, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
-export const DAY_LONG: Record<DayKey, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+export const DAY_SHORT: Record<DayKey, string> = { mon: 'Lun', tue: 'Mar', wed: 'Mié', thu: 'Jue', fri: 'Vie', sat: 'Sáb', sun: 'Dom' };
+export const DAY_LONG: Record<DayKey, string> = { mon: 'Lunes', tue: 'Martes', wed: 'Miércoles', thu: 'Jueves', fri: 'Viernes', sat: 'Sábado', sun: 'Domingo' };
 
 export function fmtNum(n: number): string {
   return Number.isInteger(n) ? String(n) : String(+n.toFixed(2));
 }
 
-const SIDE_LABEL = { both: '', left: 'L ', right: 'R ' } as const;
+const SIDE_LABEL = { both: '', left: 'I ', right: 'D ' } as const;
 
 export function fmtSet(s: Pick<SetEntry, 'weight' | 'unit' | 'reps' | 'side'>): string {
   return `${SIDE_LABEL[s.side]}${fmtNum(s.weight)}${s.unit} × ${s.reps}`;
@@ -27,7 +27,7 @@ export function fmtSetChain(main: Pick<SetEntry, 'weight' | 'unit' | 'reps' | 's
 
 export function fmtDate(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return new Date(y, m - 1, d).toLocaleDateString('es-AR', { month: 'short', day: 'numeric' });
 }
 
 export const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();

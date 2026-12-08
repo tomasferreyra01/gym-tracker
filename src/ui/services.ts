@@ -48,8 +48,8 @@ function withSyncTrigger(sets: SetRepository, onChange: () => void): SetReposito
 }
 
 function onDbEvent(event: DbEvent) {
-  if (event === 'blocked') notices.show({ text: 'Close the other tabs or windows of this app to finish updating it.' });
-  if (event === 'blocking') notices.show({ text: 'The app was updated in another tab. Reload to keep logging.', reload: true });
+  if (event === 'blocked') notices.show({ text: 'Cerrá las otras pestañas o ventanas de esta app para terminar de actualizarla.' });
+  if (event === 'blocking') notices.show({ text: 'La app se actualizó en otra pestaña. Recargá para seguir registrando.', reload: true });
   // 'terminated': nothing to show, the next read or write reopens the database.
 }
 

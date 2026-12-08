@@ -34,8 +34,8 @@ interface Props {
 }
 
 const SIDES = [
-  { value: 'left' as const, label: 'Left' },
-  { value: 'right' as const, label: 'Right' },
+  { value: 'left' as const, label: 'Izquierda' },
+  { value: 'right' as const, label: 'Derecha' },
 ];
 export const UNITS = [
   { value: 'kg' as const, label: 'kg' },
@@ -52,12 +52,12 @@ export function SetForm({ draft, unit, unilateral, submitLabel, busy = false, on
     <div className="set-form">
       {(unilateral || onUnitChange) && (
         <div className="form-toggles">
-          {unilateral && <Segmented label="Side" options={SIDES} value={draft.side === 'both' ? undefined : draft.side} onChange={(side) => patch({ side })} />}
-          {onUnitChange && <Segmented label="Unit" options={UNITS} value={unit} onChange={onUnitChange} />}
+          {unilateral && <Segmented label="Lado" options={SIDES} value={draft.side === 'both' ? undefined : draft.side} onChange={(side) => patch({ side })} />}
+          {onUnitChange && <Segmented label="Unidad" options={UNITS} value={unit} onChange={onUnitChange} />}
         </div>
       )}
       <div className="steppers">
-        <Stepper label="Weight" value={draft.weight} step={weightStep(unit)} limit={clampWeight} unit={unit} onChange={(weight) => patch({ weight })} />
+        <Stepper label="Peso" value={draft.weight} step={weightStep(unit)} limit={clampWeight} unit={unit} onChange={(weight) => patch({ weight })} />
         <Stepper label="Reps" value={draft.reps} step={1} limit={clampReps} integer onChange={(reps) => patch({ reps })} />
       </div>
       {onDrop && (
@@ -69,23 +69,23 @@ export function SetForm({ draft, unit, unilateral, submitLabel, busy = false, on
       {more ? (
         <div className="more">
           <Segmented small label="RIR" options={RIRS} value={draft.rir ?? -1} onChange={(v) => patch({ rir: v < 0 ? undefined : v })} />
-          <input className="text-input" placeholder="Note" maxLength={500} value={draft.note} onChange={(e) => patch({ note: e.target.value })} />
+          <input className="text-input" placeholder="Nota" maxLength={500} value={draft.note} onChange={(e) => patch({ note: e.target.value })} />
         </div>
       ) : (
         <button type="button" className="ghost" onClick={() => setMore(true)}>
           <PlusIcon size={18} />
-          RIR / note
+          RIR / nota
         </button>
       )}
       <div className="form-actions">
         {onDelete && (
           <button type="button" className="danger" aria-live="polite" disabled={busy} onClick={onDelete}>
-            {deleteArmed ? 'Tap again to delete' : 'Delete'}
+            {deleteArmed ? 'Tocá de nuevo para borrar' : 'Borrar'}
           </button>
         )}
         {onCancel && (
           <button type="button" className="secondary" disabled={busy} onClick={onCancel}>
-            Cancel
+            Cancelar
           </button>
         )}
         <button type="button" className="primary" disabled={busy} onClick={onSubmit}>

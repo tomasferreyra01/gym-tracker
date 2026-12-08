@@ -17,8 +17,8 @@ export interface SessionRefresher {
   refreshSession(): Promise<{ data: { session: unknown }; error: { name?: string; status?: number; message?: string } | null }>;
 }
 
-const SIGN_IN_AGAIN = 'Sign in again to keep syncing';
-const NOT_CONFIRMED = 'Sync was not confirmed by the server';
+const SIGN_IN_AGAIN = 'Iniciá sesión de nuevo para seguir sincronizando';
+const NOT_CONFIRMED = 'El servidor no confirmó la sincronización';
 
 /** SQLSTATE 28000 (raised by the RPCs without a user) and PostgREST's JWT errors: the session is not valid. */
 const isSessionError = (error: RpcError, status: number) =>
@@ -31,9 +31,9 @@ const isSessionError = (error: RpcError, status: number) =>
  */
 function toSyncError(error: RpcError, status: number): SyncError {
   if (isSessionError(error, status)) return new SyncError(SIGN_IN_AGAIN, true);
-  const message = error.message || 'unknown error';
-  if (status === 0) return new SyncError(`Network error (${message})`);
-  if (status >= 500 || status === 408 || status === 429) return new SyncError(`Sync server answered HTTP ${status}`);
+  const message = error.message || 'error desconocido';
+  if (status === 0) return new SyncError(`Error de red (${message})`);
+  if (status >= 500 || status === 408 || status === 429) return new SyncError(`El servidor de sincronización respondió HTTP ${status}`);
   return new SyncError(message, true);
 }
 
@@ -46,10 +46,10 @@ async function refresh(auth: SessionRefresher): Promise<void> {
   try {
     result = await auth.refreshSession();
   } catch (e) {
-    throw new SyncError(`Network error (${e instanceof Error ? e.message : String(e)})`);
+    throw new SyncError(`Error de red (${e instanceof Error ? e.message : String(e)})`);
   }
   const { error } = result;
-  if (error && (error.name === 'AuthRetryableFetchError' || error.status === 0)) throw new SyncError(`Network error (${error.message ?? 'offline'})`);
+  if (error && (error.name === 'AuthRetryableFetchError' || error.status === 0)) throw new SyncError(`Error de red (${error.message ?? 'sin conexión'})`);
   if (error || !result.data.session) throw new SyncError(SIGN_IN_AGAIN, true);
 }
 
@@ -57,7 +57,7 @@ async function rpc(client: RpcClient, fn: string, args: Record<string, unknown>)
   try {
     return await client.rpc(fn, args);
   } catch (e) {
-    throw new SyncError(`Network error (${e instanceof Error ? e.message : String(e)})`);
+    throw new SyncError(`Error de red (${e instanceof Error ? e.message : String(e)})`);
   }
 }
 
@@ -112,6 +112,6 @@ export function createSupabaseSyncGateway(client: RpcClient, auth?: SessionRefre
 
 /** Stand-in when the build has no Supabase project. Nothing reaches it while nobody can sign in. */
 export const unavailableSyncGateway: SyncGateway = (() => {
-  const off = () => Promise.reject(new SyncError('Accounts are not available in this build', true));
+  const off = () => Promise.reject(new SyncError('Las cuentas no están disponibles en esta versión', true));
   return { push: off, pull: off, ping: off };
 })();

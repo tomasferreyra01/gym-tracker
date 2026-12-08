@@ -8,7 +8,7 @@ export function SettingsScreen() {
   return (
     <div className="screen">
       <header className="screen-head">
-        <h1>Settings</h1>
+        <h1>Ajustes</h1>
       </header>
       <RoutineSettings />
       <RestSettings />

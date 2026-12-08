@@ -8,6 +8,7 @@ up to your account and keeps it in sync across devices.
 Screens: **Log** (pick a day, prefilled from your last session, +/- steppers), **History**
 (sessions by date, tap a set to edit or delete), **Progress** (top weight and estimated 1RM over
 time, records, weekly volume), **Settings** (weekly order, routines, rest timer, account, sync).
+The interface is in Spanish (Rioplatense); code, comments and docs stay in English.
 
 ## Local development
 

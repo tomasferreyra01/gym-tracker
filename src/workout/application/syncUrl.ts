@@ -11,11 +11,11 @@ export function syncUrlProblem(raw: string): string | null {
   try {
     url = new URL(raw);
   } catch {
-    return 'The Apps Script URL is not a valid URL';
+    return 'La URL de Apps Script no es válida';
   }
-  if (url.protocol !== 'https:') return 'The Apps Script URL must start with https://';
+  if (url.protocol !== 'https:') return 'La URL de Apps Script tiene que empezar con https://';
   if (url.hostname !== SYNC_HOST || url.port !== '' || url.username !== '' || url.password !== '') {
-    return `The Apps Script URL must be on https://${SYNC_HOST}/`;
+    return `La URL de Apps Script tiene que ser de https://${SYNC_HOST}/`;
   }
   return null;
 }

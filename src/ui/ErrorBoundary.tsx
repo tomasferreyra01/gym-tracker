@@ -20,11 +20,11 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
     if (!this.state.error) return this.props.children;
     return (
       <div className="crash" role="alert">
-        <h1>Something went wrong</h1>
-        <p className="muted">The sets you logged are saved on this device. Reload the app to continue.</p>
+        <h1>Algo salió mal</h1>
+        <p className="muted">Las series que registraste están guardadas en este dispositivo. Recargá la app para continuar.</p>
         <p className="crash-detail">{this.state.error.message || this.state.error.name}</p>
         <button type="button" className="primary" onClick={() => window.location.reload()}>
-          Reload
+          Recargar
         </button>
       </div>
     );
