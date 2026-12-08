@@ -14,8 +14,10 @@ import { RoutineChips } from '../shared/RoutineChips';
 import { ExerciseSection } from './ExerciseSection';
 import { TodayHero } from './TodayHero';
 
+/** "Martes, 8 dic": es-AR writes weekdays in lowercase, the rest of the app capitalizes them. */
 function fmtToday(date: string): string {
-  return fromLocalDate(date).toLocaleDateString('es-AR', { weekday: 'long', month: 'short', day: 'numeric' });
+  const text = fromLocalDate(date).toLocaleDateString('es-AR', { weekday: 'long', month: 'short', day: 'numeric' });
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 const EMPTY: Dashboard = { cards: [], summary: { setsDone: 0, setsPlanned: 0, progress: 0, volumeKg: 0, prCount: 0 } };
