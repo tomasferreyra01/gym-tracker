@@ -216,6 +216,10 @@ main {
 .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px var(--gap); text-align: left; }
 button.row:active { background: var(--fill); transition-duration: 0s; } /* press shows at once, release fades */
 .kv-list { margin: 0; }
+.kv-value { min-width: 0; margin: 0; color: var(--text-2); text-align: right; overflow-wrap: anywhere; }
+.kv-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.sync-row { justify-content: space-between; gap: 16px; min-height: 44px; }
+.sync-row > span:first-child { flex: none; }
 .kv { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; min-height: 44px; padding: 11px var(--gap); }
 .kv dt { flex: none; }
 .kv dd { margin: 0; color: var(--text-2); text-align: right; overflow-wrap: anywhere; }

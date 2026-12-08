@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtDuration, fmtNum, fmtPercent, fmtSet, fmtVolume, parseNum } from './format';
+import { fmtDuration, fmtNum, fmtPercent, fmtSet, fmtVolume, parseNum, relativeTime } from './format';
 
 describe('format helpers', () => {
   it('formats numbers without float noise', () => {
@@ -39,5 +39,24 @@ describe('dashboard formats', () => {
     expect(fmtDuration(20_000)).toBe('1 min');
     expect(fmtDuration(48 * 60_000)).toBe('48 min');
     expect(fmtDuration(65 * 60_000)).toBe('1 h 5 min');
+  });
+});
+
+describe('relativeTime', () => {
+  const now = Date.UTC(2026, 11, 8, 12, 0, 0);
+  const ago = (ms: number) => relativeTime(now - ms, now);
+  it('says "recién" under a minute, and for timestamps slightly in the future', () => {
+    expect(ago(0)).toBe('recién');
+    expect(ago(59_000)).toBe('recién');
+    expect(ago(-5_000)).toBe('recién');
+  });
+  it('counts minutes, then hours, then days', () => {
+    expect(ago(60_000)).toBe('hace 1 minuto');
+    expect(ago(2 * 60_000 + 10_000)).toBe('hace 2 minutos');
+    expect(ago(59 * 60_000)).toBe('hace 59 minutos');
+    expect(ago(60 * 60_000)).toBe('hace 1 hora');
+    expect(ago(5 * 3_600_000)).toBe('hace 5 horas');
+    expect(ago(24 * 3_600_000)).toBe('ayer');
+    expect(ago(3 * 24 * 3_600_000)).toBe('hace 3 días');
   });
 });

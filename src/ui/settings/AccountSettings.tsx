@@ -1,14 +1,11 @@
 import { useState } from 'react';
 import { notices } from '../notices';
 import { useAccountState, useServices } from '../services';
+import { SyncRows } from './SyncSettings';
 
-/**
- * Account: who is signed in, and sign out. Signing in happens on the sign-in screen, which gates
- * the app whenever accounts are available.
- */
-export function AccountSettings() {
+/** Sign-out flow shared by its section: the unsynced-sets confirmation, busy and error state. */
+function useSignOut() {
   const { account, sync } = useServices();
-  const state = useAccountState();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** sets not uploaded yet, while waiting for the second confirmation of a sign-out */
@@ -42,6 +39,16 @@ export function AccountSettings() {
       }
     });
 
+  return { busy, error, unsynced, signOut, cancel: () => setUnsynced(null) };
+}
+
+/**
+ * Top of Settings: who is signed in and how sync is doing. Signing in happens on the sign-in
+ * screen, which gates the app whenever accounts are available.
+ */
+export function AccountSection() {
+  const state = useAccountState();
+
   if (state.status === 'unavailable') {
     return (
       <section className="section">
@@ -66,42 +73,59 @@ export function AccountSettings() {
     return (
       <section className="section">
         <h2 className="section-label">Cuenta</h2>
-        <dl className="group kv-list">
+        <div className="group">
           <div className="kv">
-            <dt>Sesión iniciada como</dt>
-            <dd>{state.user.email}</dd>
+            <span>Cuenta</span>
+            <span className="kv-value kv-email" title={state.user.email}>
+              {state.user.email}
+            </span>
           </div>
-        </dl>
-        {unsynced === null ? (
-          <button type="button" className="danger sync-save" disabled={busy} onClick={() => void signOut(false)}>
-            Cerrar sesión
-          </button>
-        ) : (
-          <>
-            <p className="muted sync-message sync-error" role="alert">
-              {unsynced === 1 ? 'Todavía no se respaldó 1 serie' : `Todavía no se respaldaron ${unsynced} series`}. Si cerrás sesión ahora, se {unsynced === 1 ? 'borra' : 'borran'} de
-              este dispositivo para siempre.
-            </p>
-            <div className="form-actions">
-              <button type="button" className="secondary" disabled={busy} onClick={() => setUnsynced(null)}>
-                Cancelar
-              </button>
-              <button type="button" className="danger" disabled={busy} onClick={() => void signOut(true)}>
-                Cerrar sesión y borrar
-              </button>
-            </div>
-          </>
-        )}
-        <p className="section-note">Al cerrar sesión, tus series se quitan de este dispositivo. Quedan en tu cuenta.</p>
-        {error && (
-          <p className="muted sync-message sync-error" role="alert">
-            {error}
-          </p>
-        )}
+          <SyncRows />
+        </div>
       </section>
     );
   }
 
   // Signed out: the sign-in screen is showing instead of the app, so there is nothing to render here.
   return null;
+}
+
+/** Bottom of Settings: sign out, with its unsynced-sets warning and second confirmation. */
+export function SignOutSection() {
+  const state = useAccountState();
+  const { busy, error, unsynced, signOut, cancel } = useSignOut();
+
+  if (state.status !== 'signed-in') return null;
+
+  return (
+    <section className="section">
+      <h2 className="section-label">Sesión</h2>
+      {unsynced === null ? (
+        <button type="button" className="danger sync-save" disabled={busy} onClick={() => void signOut(false)}>
+          Cerrar sesión
+        </button>
+      ) : (
+        <>
+          <p className="muted sync-message sync-error" role="alert">
+            {unsynced === 1 ? 'Todavía no se respaldó 1 serie' : `Todavía no se respaldaron ${unsynced} series`}. Si cerrás sesión ahora, se {unsynced === 1 ? 'borra' : 'borran'} de
+            este dispositivo para siempre.
+          </p>
+          <div className="form-actions">
+            <button type="button" className="secondary" disabled={busy} onClick={() => cancel()}>
+              Cancelar
+            </button>
+            <button type="button" className="danger" disabled={busy} onClick={() => void signOut(true)}>
+              Cerrar sesión y borrar
+            </button>
+          </div>
+        </>
+      )}
+      <p className="section-note">Al cerrar sesión, tus series se quitan de este dispositivo. Quedan en tu cuenta.</p>
+      {error && (
+        <p className="muted sync-message sync-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
 }

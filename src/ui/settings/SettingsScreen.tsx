@@ -1,7 +1,6 @@
-import { AccountSettings } from './AccountSettings';
+import { AccountSection, SignOutSection } from './AccountSettings';
 import { ImportSettings } from './ImportSettings';
 import { RestSettings } from './RestSettings';
-import { SyncSettings } from './SyncSettings';
 import { RoutineSettings } from './RoutineSettings';
 
 export function SettingsScreen() {
@@ -10,11 +9,11 @@ export function SettingsScreen() {
       <header className="screen-head">
         <h1>Ajustes</h1>
       </header>
+      <AccountSection />
       <RoutineSettings />
       <RestSettings />
-      <AccountSettings />
-      <SyncSettings />
       <ImportSettings />
+      <SignOutSection />
     </div>
   );
 }

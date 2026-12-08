@@ -63,3 +63,15 @@ export function fmtDuration(ms: number): string {
   const h = Math.floor(minutes / 60);
   return h > 0 ? `${h} h ${minutes % 60} min` : `${minutes} min`;
 }
+
+const RELATIVE = new Intl.RelativeTimeFormat('es-AR', { numeric: 'auto' });
+
+/** How long ago `fromMs` was, in words: "recién", "hace 2 minutos", "hace 3 horas", "ayer". */
+export function relativeTime(fromMs: number, nowMs: number): string {
+  const minutes = Math.floor((nowMs - fromMs) / 60_000);
+  if (minutes < 1) return 'recién'; // also covers a timestamp slightly in the future (clock skew)
+  if (minutes < 60) return RELATIVE.format(-minutes, 'minute');
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return RELATIVE.format(-hours, 'hour');
+  return RELATIVE.format(-Math.floor(hours / 24), 'day');
+}

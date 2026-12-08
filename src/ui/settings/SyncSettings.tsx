@@ -1,18 +1,27 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useServices, useSyncStatus } from '../services';
+import { syncRowView } from './syncRow';
 
-const PHASE_LABELS = {
-  disabled: 'Iniciá sesión para respaldar tu entrenamiento',
-  idle: 'Al día',
-  syncing: 'Sincronizando…',
-  offline: 'Sin conexión: se sincroniza al volver',
-  error: 'Error',
-} as const;
+/** How often the "hace 2 min" text refreshes while Settings is open. */
+const TICK_MS = 30_000;
 
-/** Cloud sync of the signed-in account: manual action and status. Signing in lives in the Account section. */
-export function SyncSettings() {
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
+
+/**
+ * Rows of the account group describing cloud sync: one tappable status row (tap = sync now), then
+ * the pending count, rejected sets and the last error, each only when there is something to say.
+ */
+export function SyncRows() {
   const { sync } = useServices();
   const status = useSyncStatus();
+  const now = useNow();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -20,7 +29,7 @@ export function SyncSettings() {
     setBusy(true);
     setMessage(null);
     try {
-      // The outcome (up to date, offline, paused, last error) is already in the rows below.
+      // The outcome (up to date, offline, paused, last error) is already in the rows.
       await sync.syncNow();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));
@@ -29,64 +38,53 @@ export function SyncSettings() {
     }
   };
 
-  const pendingLabel = status.pending === 1 ? '1 serie esperando' : `${status.pending} series esperando`;
-  const statusLabel =
-    status.phase === 'idle' && status.pending > 0
-      ? pendingLabel
-      : status.phase === 'error' && status.stopped
-        ? 'En pausa: mirá el error de abajo y tocá Sincronizar ahora'
-        : PHASE_LABELS[status.phase];
+  const view = syncRowView(status, now);
+  const absolute = status.lastSyncAt === undefined ? undefined : `Última sincronización: ${new Date(status.lastSyncAt).toLocaleString('es-AR')}`;
 
   return (
-    <section className="section">
-      <h2 className="section-label">Sincronización</h2>
-      <div className="form-actions">
-        <button type="button" className="secondary" disabled={busy || status.phase === 'disabled' || status.phase === 'syncing'} onClick={onSync}>
-          Sincronizar ahora
-        </button>
-      </div>
-      {message && (
-        <p className="muted sync-message" role="status">
-          {message}
-        </p>
+    <>
+      <button type="button" className="row sync-row" disabled={busy || view.disabled} onClick={onSync} title={absolute}>
+        <span>Sincronización</span>
+        <span className="kv-value" aria-live="polite">
+          {view.problem ? '⚠ ' : ''}
+          {view.text}
+        </span>
+      </button>
+      {status.pending > 0 && (
+        <div className="kv">
+          <span>Pendientes</span>
+          <span className="kv-value">{status.pending === 1 ? '1 serie pendiente' : `${status.pending} series pendientes`}</span>
+        </div>
       )}
-      <dl className="group kv-list">
+      {status.rejectedSets > 0 && (
         <div className="kv">
-          <dt>Estado</dt>
-          <dd>{statusLabel}</dd>
+          <span>No aceptadas</span>
+          <span className="kv-value sync-error">
+            {status.rejectedSets === 1 ? '1 serie fue rechazada' : `${status.rejectedSets} series fueron rechazadas`} por el servidor
+            {status.rejectedReason ? ` (${status.rejectedReason})` : ''} y {status.rejectedSets === 1 ? 'está' : 'están'} solo en este dispositivo
+          </span>
         </div>
+      )}
+      {status.ignoredRows > 0 && (
         <div className="kv">
-          <dt>Última sincronización</dt>
-          <dd>{status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString('es-AR') : 'Nunca'}</dd>
+          <span>Filas ignoradas</span>
+          <span className="kv-value sync-error">
+            {status.ignoredRows === 1 ? '1 fila de tu cuenta no es una serie válida y se omitió' : `${status.ignoredRows} filas de tu cuenta no son series válidas y se omitieron`}
+          </span>
         </div>
+      )}
+      {status.lastError && (
         <div className="kv">
-          <dt>Pendientes</dt>
-          <dd>{status.pending}</dd>
+          <span>Último error</span>
+          <span className="kv-value sync-error">{status.lastError}</span>
         </div>
-        {status.rejectedSets > 0 && (
-          <div className="kv">
-            <dt>No aceptadas</dt>
-            <dd className="sync-error">
-              {status.rejectedSets === 1 ? '1 serie fue rechazada' : `${status.rejectedSets} series fueron rechazadas`} por el servidor
-              {status.rejectedReason ? ` (${status.rejectedReason})` : ''} y {status.rejectedSets === 1 ? 'está' : 'están'} solo en este dispositivo
-            </dd>
-          </div>
-        )}
-        {status.ignoredRows > 0 && (
-          <div className="kv">
-            <dt>Filas ignoradas</dt>
-            <dd className="sync-error">
-              {status.ignoredRows === 1 ? '1 fila de tu cuenta no es una serie válida y se omitió' : `${status.ignoredRows} filas de tu cuenta no son series válidas y se omitieron`}
-            </dd>
-          </div>
-        )}
-        {status.lastError && (
-          <div className="kv">
-            <dt>Último error</dt>
-            <dd className="sync-error">{status.lastError}</dd>
-          </div>
-        )}
-      </dl>
-    </section>
+      )}
+      {message && (
+        <div className="kv" role="status">
+          <span>Error</span>
+          <span className="kv-value sync-error">{message}</span>
+        </div>
+      )}
+    </>
   );
 }
