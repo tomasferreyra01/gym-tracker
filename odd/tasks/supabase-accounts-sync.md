@@ -32,7 +32,7 @@ Out of scope: Strava (separate feature), syncing routines/weekly order/plans/pre
 - Runner: vitest (`npm test -- --run`), plus `npx tsc --noEmit` and `npm run build`.
 
 ## Delivery
-- Branch `feat/supabase-accounts`, one work-unit commit per task. Strategy: ask-on-risk (forecast above ~400 authored lines: ask the chain strategy before exceeding it).
+- Branch `feat/supabase-accounts`, one work-unit commit per task. Strategy: ask-on-risk → chain strategy `feature-branch-chain` (user, 2026-12-08; no one uses production yet, one final merge to main). Slices: S1 = T2 auth commit, S2 = T3 sync commit, S3 = T4/T5.
 - Forecast: T1 ~250, T2+T3 ~900 (with tests), T5 ~200.
 
 ## Tasks
