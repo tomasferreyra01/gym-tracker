@@ -7,7 +7,7 @@ import { useAccountState, useServices } from '../services';
  * an account only turns on cloud backup.
  */
 export function AccountSettings() {
-  const { account } = useServices();
+  const { account, ports } = useServices();
   const state = useAccountState();
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
@@ -15,6 +15,8 @@ export function AccountSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** sets not uploaded yet, while waiting for the second confirmation of a sign-out */
+  const [unsynced, setUnsynced] = useState<number | null>(null);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -48,7 +50,15 @@ export function AccountSettings() {
     if (!busy) void (step === 'email' ? send(false) : verify());
   };
 
-  const signOut = () => run(() => account.signOut());
+  // Signing out removes the account's sets from this device. Sets that never reached the account
+  // would be lost with them, so those need a second, explicit confirmation.
+  const signOut = (confirmed: boolean) =>
+    run(async () => {
+      const pending = await ports.outbox.count();
+      if (pending > 0 && !confirmed) return setUnsynced(pending);
+      setUnsynced(null);
+      await account.signOut();
+    });
 
   if (state.status === 'unavailable') {
     return (
@@ -80,9 +90,27 @@ export function AccountSettings() {
             <dd>{state.user.email}</dd>
           </div>
         </dl>
-        <button type="button" className="danger sync-save" disabled={busy} onClick={signOut}>
-          Sign out
-        </button>
+        {unsynced === null ? (
+          <button type="button" className="danger sync-save" disabled={busy} onClick={() => void signOut(false)}>
+            Sign out
+          </button>
+        ) : (
+          <>
+            <p className="muted sync-message sync-error" role="alert">
+              {unsynced === 1 ? '1 set has' : `${unsynced} sets have`} not been backed up yet. Signing out now deletes {unsynced === 1 ? 'it' : 'them'} from
+              this device for good.
+            </p>
+            <div className="form-actions">
+              <button type="button" className="secondary" disabled={busy} onClick={() => setUnsynced(null)}>
+                Cancel
+              </button>
+              <button type="button" className="danger" disabled={busy} onClick={() => void signOut(true)}>
+                Sign out and delete
+              </button>
+            </div>
+          </>
+        )}
+        <p className="section-note">Signing out removes your sets from this device. They stay in your account.</p>
         {error && (
           <p className="muted sync-message sync-error" role="alert">
             {error}

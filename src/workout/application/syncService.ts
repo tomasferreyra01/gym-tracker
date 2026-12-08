@@ -1,8 +1,7 @@
-import { SyncError, type Ports, type SyncConfig, type SyncGateway, type SyncOp, type SyncState } from './ports';
-import { syncUrlProblem } from './syncUrl';
+import { SyncError, type Ports, type SyncGateway, type SyncIdentity, type SyncOp, type SyncState } from './ports';
 
 export type SyncPhase =
-  /** no URL/token configured yet */
+  /** signed out: nothing to sync with; logging keeps working on this device */
   | 'disabled'
   | 'idle'
   | 'syncing'
@@ -17,15 +16,15 @@ export interface SyncStatus {
   lastSyncAt?: number;
   lastError?: string;
   /**
-   * The last error cannot be fixed by retrying (wrong token, unusable URL, outdated script):
-   * automatic syncs are paused until the settings are saved again or the user syncs by hand.
+   * The last error cannot be fixed by retrying (session ended, request refused): automatic syncs
+   * are paused until the user signs in again or syncs by hand.
    */
   stopped: boolean;
-  /** sets the Sheet refused as invalid; they stay on this device only */
+  /** sets the server refused as invalid; they stay on this device only */
   rejectedSets: number;
   /** offending field of one of them, as a hint */
   rejectedReason?: string;
-  /** invalid rows found in the Sheet and skipped (hand-edited rows); 0 when none */
+  /** invalid rows found on the server and skipped; 0 when none */
   ignoredRows: number;
   /** bumped whenever sync changed local data, so screens know to reload */
   dataVersion: number;
@@ -47,7 +46,6 @@ type SyncPorts = Pick<Ports, 'sets' | 'outbox' | 'syncState'>;
 /** Upper bound on push rounds per run; anything left is picked up by the next run. */
 const MAX_PUSH_ROUNDS = 50;
 
-const isConfigured = (c: SyncConfig) => c.url.trim() !== '' && c.token.trim() !== '';
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -55,10 +53,12 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * - Outbox entries are acknowledged only after the gateway confirmed the batch, so a failure
  *   never loses data: it just stays queued.
  * - Runs never overlap; a request made while one is running triggers exactly one follow-up run.
- * - Runs and configuration changes go through one queue, so a run always works with a single
- *   consistent configuration and can never write the old remote's cursor into a new one.
+ * - Sync is on while someone is signed in. The local sets belong to one account (`owner`): the
+ *   first sign-in adopts what is already on the device, another account's sign-in wipes it first.
+ * - Runs and account changes go through one queue, so a run always works with a single account and
+ *   can never write one account's cursor into another's.
  */
-export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: Partial<SyncDeps> = {}) {
+export function createSyncService(ports: SyncPorts, gateway: SyncGateway, identity: SyncIdentity, deps: Partial<SyncDeps> = {}) {
   const now = deps.now ?? Date.now;
   const isOnline = deps.isOnline ?? (() => true);
   const schedule =
@@ -81,7 +81,7 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
   let cancelRetry: (() => void) | null = null;
   /** set by a permanent error; see SyncStatus.stopped */
   let stopped = false;
-  /** configuration changes waiting for the queue; a running sync stops looping to let them in */
+  /** account changes waiting for the queue; a running sync stops looping to let them in */
   let reconfiguring = 0;
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -125,14 +125,14 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
     return { rejectedSets: reasons.length, rejectedReason: reasons[0] };
   }
 
-  async function push(config: SyncState): Promise<void> {
-    let rejected = config.rejected ?? {};
+  async function push(state: SyncState): Promise<void> {
+    let rejected = state.rejected ?? {};
     for (let round = 0; round < MAX_PUSH_ROUNDS; round += 1) {
       const batch = (await ports.outbox.listPending()).slice(0, batchSize);
       if (!batch.length) return;
       const ops = await nextBatchOps(batch.map((e) => e.id));
       if (ops.length) {
-        const result = await gateway.push(config, ops); // throws -> nothing acknowledged
+        const result = await gateway.push(ops); // throws -> nothing acknowledged
         // The remote discarded our change for these because it holds a newer version: take it.
         if (result.current.length && (await ports.sets.applyRemote(result.current)) > 0) {
           setStatus({ dataVersion: status.dataVersion + 1 });
@@ -155,7 +155,7 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
   }
 
   async function pull(state: SyncState): Promise<void> {
-    const result = await gateway.pull(state, state.cursor);
+    const result = await gateway.pull(state.cursor);
     const applied = result.sets.length ? await ports.sets.applyRemote(result.sets) : 0;
     // A full pull (no cursor) recounts the invalid rows; an incremental one only sees new ones.
     const ignoredRows = (state.cursor ? (state.ignoredRows ?? 0) : 0) + result.dropped;
@@ -175,15 +175,35 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
     }, delay);
   }
 
+  /**
+   * Makes the local sets the signed-in account's. Returns the bookkeeping to sync with.
+   * - no owner yet: the device's history is adopted and queued, so it uploads;
+   * - same owner: nothing to do;
+   * - another owner: their data is wiped first and the next pull starts from scratch.
+   */
+  async function claimLocalData(state: SyncState, userId: string): Promise<SyncState> {
+    if (state.owner === userId) return state;
+    if (state.owner === undefined) {
+      await ports.syncState.adoptLocalData(userId);
+    } else {
+      await ports.syncState.replaceOwner(userId);
+      setStatus({ dataVersion: status.dataVersion + 1 });
+    }
+    failures = 0;
+    setStatus({ lastSyncAt: undefined, lastError: undefined, ignoredRows: 0, rejectedSets: 0, rejectedReason: undefined });
+    return ports.syncState.load();
+  }
+
   /** One push+pull attempt. Never throws; the outcome lands in `status`. Returns true to allow a follow-up run. */
   async function runOnce(): Promise<boolean> {
     try {
-      const state = await ports.syncState.load();
-      const pending = await ports.outbox.count();
-      if (!isConfigured(state)) {
-        setStatus({ phase: 'disabled', pending, lastError: undefined });
+      const userId = await identity.userId();
+      if (!userId) {
+        setStatus({ phase: 'disabled', pending: await ports.outbox.count(), lastError: undefined, stopped: false });
         return false;
       }
+      const state = await claimLocalData(await ports.syncState.load(), userId);
+      const pending = await ports.outbox.count();
       if (!isOnline()) {
         setStatus({ phase: 'offline', pending });
         return false;
@@ -199,7 +219,7 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
     } catch (e) {
       failures += 1;
       const lastError = messageOf(e);
-      // Retrying a request that cannot succeed only hammers the endpoint with a bad token.
+      // Retrying a request that cannot succeed (session ended) only hammers the endpoint.
       stopped = e instanceof SyncError && e.permanent;
       await patchState({ lastError }).catch(() => undefined);
       const pending = await ports.outbox.count().catch(() => status.pending);
@@ -210,7 +230,7 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
   }
 
   /**
-   * Sync now, as an explicit attempt (app start, "Sync now", settings saved): it also lifts the
+   * Sync now, as an explicit attempt (app start, "Sync now", sign-in): it also lifts the
    * pause left by a permanent error.
    */
   function syncNow(): Promise<SyncStatus> {
@@ -261,8 +281,9 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
     /** Load persisted status and run a first sync (app start). */
     async start(): Promise<SyncStatus> {
       const state = await ports.syncState.load();
+      const signedIn = await identity.userId().then(Boolean, () => true); // unknown (offline refresh): the run below decides
       setStatus({
-        phase: isConfigured(state) ? 'idle' : 'disabled',
+        phase: signedIn ? 'idle' : 'disabled',
         pending: await ports.outbox.count(),
         lastSyncAt: state.lastSyncAt,
         lastError: state.lastError,
@@ -283,49 +304,34 @@ export function createSyncService(ports: SyncPorts, gateway: SyncGateway, deps: 
       requestSync();
     },
 
-    async getConfig(): Promise<SyncConfig> {
-      const { url, token } = await ports.syncState.load();
-      return { url, token };
-    },
     /**
-     * Store URL + token. Pointing at a different URL means a different Sheet: the pull cursor is
-     * reset and every local set is queued again so the new Sheet receives the full history.
+     * Sign-out: the account's data leaves this device (sets, outbox, plans, bookkeeping) and sync goes
+     * back to 'disabled'. Call it after the session ended, so no run can refill what is cleared here.
      * Waits for a sync in progress and runs before any sync requested after this call.
      */
-    saveConfig(config: SyncConfig): Promise<void> {
-      const next: SyncConfig = { url: config.url.trim(), token: config.token.trim() };
-      const problem = next.url === '' ? null : syncUrlProblem(next.url);
-      if (problem) return Promise.reject(new SyncError(problem, true));
+    detachAccount(): Promise<void> {
       reconfiguring += 1;
       cancelTimers();
       return exclusive(async () => {
         try {
-          const prev = await ports.syncState.load();
-          const newRemote = prev.url !== next.url;
-          if (newRemote) await ports.syncState.switchRemote(next);
-          else await ports.syncState.save({ ...prev, ...next, lastError: undefined });
+          await ports.syncState.clearAccountData();
           failures = 0;
           stopped = false;
           setStatus({
-            phase: isConfigured(next) ? 'idle' : 'disabled',
-            pending: await ports.outbox.count(),
+            phase: 'disabled',
+            pending: 0,
+            lastSyncAt: undefined,
             lastError: undefined,
             stopped: false,
-            ...(newRemote ? { lastSyncAt: undefined, ignoredRows: 0, rejectedSets: 0, rejectedReason: undefined } : {}),
+            rejectedSets: 0,
+            rejectedReason: undefined,
+            ignoredRows: 0,
+            dataVersion: status.dataVersion + 1,
           });
         } finally {
           reconfiguring -= 1;
         }
       });
-    },
-    /** Checks URL + token against the remote without touching local data. */
-    async testConnection(config: SyncConfig): Promise<{ ok: true } | { ok: false; error: string }> {
-      try {
-        await gateway.ping({ url: config.url.trim(), token: config.token.trim() });
-        return { ok: true };
-      } catch (e) {
-        return { ok: false, error: messageOf(e) };
-      }
     },
   };
 }

@@ -2,11 +2,12 @@
 
 Mobile-first PWA to log gym sets in a few taps and see your progress over time. It replaces a
 weekly-matrix spreadsheet: one record per set, kg/lb per set, left/right for unilateral work.
-Data lives on the device (IndexedDB, works offline) and is optionally copied to a Google Sheet.
+Data lives on the device (IndexedDB, works offline). Signing in with an emailed 6-digit code backs it
+up to your account and keeps it in sync across devices.
 
 Screens: **Log** (pick a day, prefilled from your last session, +/- steppers), **History**
 (sessions by date, tap a set to edit or delete), **Progress** (top weight and estimated 1RM over
-time, records, weekly volume), **Settings** (weekly order, routines, rest timer, sync).
+time, records, weekly volume), **Settings** (weekly order, routines, rest timer, account, sync).
 
 ## Local development
 
@@ -37,11 +38,16 @@ Icons are generated from `public/icon.svg` with `scripts/generate-icons.sh` (mac
 Open the site in **Safari** → **Share** → **Add to Home Screen**. It then opens full screen and
 works offline.
 
-## Sync to Google Sheets (optional)
+## Accounts and sync
 
-Follow [apps-script/README.md](apps-script/README.md), then paste the URL and token in
-**Settings** in the app. The Sheet is a read-only view of your data (one row per set); edits made
-in the Sheet are not synced back.
+The app works without an account. **Settings > Account**: enter your email, then the 6-digit code
+we send (typed in the app, never a link, so it also works in the installed PWA). Signing in uploads
+the history already on the device; signing out removes the account's sets from the device (you are
+warned first if some were not backed up yet). Signing in with a different account on the same
+device replaces the previous account's local data.
+
+The Google Sheet integration ([apps-script/README.md](apps-script/README.md)) is no longer the sync
+remote; it will return as an optional backup/import.
 
 ## Supabase setup
 
@@ -96,4 +102,5 @@ Stats normalize to kg. Estimated 1RM uses Epley: `weight * (1 + reps / 30)`. Del
 (tombstones) so they sync; conflicts are last-write-wins on `updatedAt`.
 
 Code layout: `src/workout/domain` (pure logic), `application` (services and ports),
-`infrastructure` (IndexedDB, Apps Script gateway), `src/ui` (React screens).
+`infrastructure` (IndexedDB, Supabase and Apps Script gateways), `src/account` (sign-in), `src/ui`
+(React screens).

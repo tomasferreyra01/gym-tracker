@@ -94,9 +94,9 @@ describe('schema upgrade and sync state', () => {
 
     const upgraded = createIdbPorts(await openGymDb('upgrade-test'));
     expect(await upgraded.sets.get('old')).toBeDefined();
-    expect(await upgraded.syncState.load()).toEqual({ url: '', token: '' });
-    await upgraded.syncState.save({ url: 'https://x/exec', token: 't', cursor: 'c' });
-    expect(await upgraded.syncState.load()).toEqual({ url: 'https://x/exec', token: 't', cursor: 'c' });
+    expect(await upgraded.syncState.load()).toEqual({});
+    await upgraded.syncState.save({ owner: 'u1', cursor: 'c' });
+    expect(await upgraded.syncState.load()).toEqual({ owner: 'u1', cursor: 'c' });
   });
   it('upgrades a v2 database to v3 keeping sets, sync state and the pending outbox in order', async () => {
     const v2 = await openDB('upgrade-v2-test', 2, {
@@ -252,15 +252,64 @@ describe('schema upgrade and sync state', () => {
     expect((await seeded.templates.list()).map((r) => r.title)).toEqual(['PUSH', 'PULL', 'SQUAT', 'TORSO', 'HAMSTRING']);
     expect(await seeded.outbox.count()).toBe(0);
   });
-  it('switchRemote replaces the sync state and queues every stored set in one step', async () => {
-    await ports.sets.save(makeSet({ id: 'a' }));
-    await ports.sets.save(makeSet({ id: 'b' }));
-    await ports.sets.softDelete('b', 2000);
-    await ports.outbox.acknowledge(await ports.outbox.listPending());
-    await ports.syncState.save({ url: 'https://old/exec', token: 't', cursor: 'c', lastSyncAt: 5, ignoredRows: 2 });
-    await ports.syncState.switchRemote({ url: 'https://new/exec', token: 't2' });
-    expect(await ports.syncState.load()).toEqual({ url: 'https://new/exec', token: 't2' });
-    expect((await ports.outbox.listPending()).map((e) => e.id).sort()).toEqual(['a', 'b']);
+
+  describe('account data', () => {
+    const OWNED = { owner: 'u1', cursor: 'c', lastSyncAt: 5, ignoredRows: 2, rejected: { x: 'weight' } };
+
+    async function seed() {
+      await ports.sets.save(makeSet({ id: 'a' }));
+      await ports.sets.save(makeSet({ id: 'b' }));
+      await ports.sets.softDelete('b', 2000);
+      await ports.outbox.acknowledge(await ports.outbox.listPending());
+      await ports.plans.save({ date: '2026-01-05', routineId: 'push', exercises: [] } as never);
+      await ports.prefs.save({ key: 'bench press' } as never);
+      await ports.templates.save({ id: 'custom', title: 'CUSTOM', exercises: ['X'] });
+      await ports.weeklyOrder.save(['custom', 'push']);
+      await ports.syncState.save(OWNED);
+    }
+    const settingsKept = async () => {
+      expect(await ports.prefs.get('bench press')).toBeDefined();
+      expect((await ports.templates.list()).map((r) => r.id)).toContain('custom');
+      expect((await ports.weeklyOrder.load())[0]).toBe('custom');
+    };
+
+    it('adoptLocalData claims the stored sets for the owner and queues every one of them, tombstones included', async () => {
+      await seed();
+      await ports.syncState.adoptLocalData('u2');
+      expect(await ports.syncState.load()).toEqual({ owner: 'u2' });
+      expect((await ports.outbox.listPending()).map((e) => e.id).sort()).toEqual(['a', 'b']);
+      expect(await ports.sets.listAll(true)).toHaveLength(2);
+    });
+
+    it('replaceOwner wipes sets, outbox, plans and bookkeeping for the new owner and keeps device settings', async () => {
+      await seed();
+      await ports.sets.save(makeSet({ id: 'queued' }));
+      await ports.syncState.replaceOwner('u2');
+      expect(await ports.sets.listAll(true)).toEqual([]);
+      expect(await ports.outbox.count()).toBe(0);
+      expect(await ports.plans.get('2026-01-05', 'push')).toBeUndefined();
+      expect(await ports.syncState.load()).toEqual({ owner: 'u2' });
+      await settingsKept();
+    });
+
+    it('clearAccountData wipes the same data and leaves no owner', async () => {
+      await seed();
+      await ports.syncState.clearAccountData();
+      expect(await ports.sets.listAll(true)).toEqual([]);
+      expect(await ports.outbox.count()).toBe(0);
+      expect(await ports.plans.get('2026-01-05', 'push')).toBeUndefined();
+      expect(await ports.syncState.load()).toEqual({});
+      await settingsKept();
+    });
+
+    it('keeps the outbox counter growing across a wipe, so a stale entry can never look newer than a fresh one', async () => {
+      await ports.sets.save(makeSet({ id: 'a' }));
+      const [before] = await ports.outbox.listPending();
+      await ports.syncState.clearAccountData();
+      await ports.sets.save(makeSet({ id: 'a' }));
+      const [after] = await ports.outbox.listPending();
+      expect(after.seq).toBeGreaterThan(before.seq);
+    });
   });
 });
 

@@ -4,13 +4,11 @@ import { makeSet } from '../domain/testUtils';
 import type { SetEntry } from '../domain/types';
 import { openGymDb } from '../infrastructure/db';
 import { createIdbPorts } from '../infrastructure/idbRepositories';
-import { SyncError, type Ports, type PullResult, type RejectedChange, type SyncConfig, type SyncGateway, type SyncOp } from './ports';
+import { SyncError, type Ports, type PullResult, type RejectedChange, type SyncGateway, type SyncOp } from './ports';
 import { createSyncService, type SyncService } from './syncService';
 
-const CONFIG: SyncConfig = { url: 'https://script.google.com/macros/s/one/exec', token: 'secret' };
-
 /**
- * In-memory stand-in for the Sheet: last-write-wins by updatedAt, cursor = number of writes. Like
+ * In-memory stand-in for the account's remote store: last-write-wins by updatedAt, cursor = number of writes. Like
  * the real script, a push answers with the stored version of every set it refused as stale.
  */
 function createFakeGateway() {
@@ -19,8 +17,6 @@ function createFakeGateway() {
   const gateway = {
     pushes: [] as SyncOp[][],
     pulls: [] as (string | undefined)[],
-    /** URL each request was sent to, in order */
-    urls: [] as string[],
     failNext: null as string | Error | null,
     /** ids the next push refuses as invalid */
     rejectNext: [] as RejectedChange[],
@@ -37,8 +33,7 @@ function createFakeGateway() {
     put(set: SetEntry) {
       remote.set(set.id, { ...set, seq: ++seq });
     },
-    async push(config: SyncConfig, ops: SyncOp[]) {
-      gateway.urls.push(config.url);
+    async push(ops: SyncOp[]) {
       gateway.pushes.push(ops);
       const hook = gateway.duringPush;
       gateway.duringPush = null;
@@ -60,8 +55,7 @@ function createFakeGateway() {
       }
       return { current, rejected };
     },
-    async pull(config: SyncConfig, since?: string): Promise<PullResult> {
-      gateway.urls.push(config.url);
+    async pull(since?: string): Promise<PullResult> {
       gateway.pulls.push(since);
       gateway.throwIfFailing();
       const after = since ? Number(since) : 0;
@@ -70,9 +64,7 @@ function createFakeGateway() {
       gateway.dropNext = 0;
       return { sets, cursor: String(seq), dropped };
     },
-    async ping(config: SyncConfig) {
-      if (config.token !== CONFIG.token) throw new SyncError('Wrong token', true);
-    },
+    async ping() {},
   };
   return gateway satisfies SyncGateway;
 }
@@ -83,16 +75,20 @@ let gateway: ReturnType<typeof createFakeGateway>;
 let sync: SyncService;
 let clock = 1000;
 let online = true;
+/** the signed-in user; undefined = signed out */
+let userId: string | undefined;
+const identity = { userId: async () => userId };
 let timers: { fn: () => void; ms: number; cancelled: boolean }[] = [];
 
 beforeEach(async () => {
   dbN += 1;
   clock = 1000;
   online = true;
+  userId = 'u1';
   timers = [];
   ports = createIdbPorts(await openGymDb(`sync-test-${dbN}`));
   gateway = createFakeGateway();
-  sync = createSyncService(ports, gateway, {
+  sync = createSyncService(ports, gateway, identity, {
     now: () => clock,
     isOnline: () => online,
     batchSize: 2,
@@ -104,7 +100,8 @@ beforeEach(async () => {
       };
     },
   });
-  await sync.saveConfig(CONFIG);
+  // This device's data already belongs to u1 (a first sign-in claimed it earlier).
+  await ports.syncState.save({ owner: 'u1' });
 });
 
 const liveTimers = () => timers.filter((t) => !t.cancelled);
@@ -188,7 +185,7 @@ describe('push', () => {
     expect(gateway.remote.has('bad')).toBe(false);
     expect(gateway.pushes).toHaveLength(1); // not resent in a loop
     expect((await ports.syncState.load()).rejected).toEqual({ bad: 'weight' });
-    expect((await createSyncService(ports, gateway).start()).rejectedSets).toBe(1);
+    expect((await createSyncService(ports, gateway, identity).start()).rejectedSets).toBe(1);
 
     await ports.sets.save(makeSet({ id: 'bad', weight: 50, updatedAt: 99 })); // the user fixed it
     expect(await sync.syncNow()).toMatchObject({ rejectedSets: 0, rejectedReason: undefined });
@@ -228,14 +225,15 @@ describe('pull', () => {
     expect(await ports.sets.listAll()).toHaveLength(2);
   });
 
-  it('reports rows the Sheet returned but that are not valid sets, and recounts them on a full pull', async () => {
+  it('reports rows the server returned but that are not valid sets, and recounts them on a full pull', async () => {
     gateway.dropNext = 2;
     expect((await sync.syncNow()).ignoredRows).toBe(2);
     gateway.dropNext = 1;
     expect((await sync.syncNow()).ignoredRows).toBe(3);
     expect((await ports.syncState.load()).ignoredRows).toBe(3);
-    expect((await createSyncService(ports, gateway).start()).ignoredRows).toBe(3);
-    await sync.saveConfig({ url: 'https://script.google.com/macros/s/other/exec', token: 'secret' });
+    expect((await createSyncService(ports, gateway, identity).start()).ignoredRows).toBe(3);
+    userId = 'u2';
+    await sync.syncNow();
     expect(sync.getStatus().ignoredRows).toBe(0);
   });
 
@@ -251,7 +249,7 @@ describe('pull', () => {
   });
 });
 
-describe('scheduling and configuration', () => {
+describe('scheduling', () => {
   it('never runs two syncs at once; a request during a run triggers one follow-up', async () => {
     await ports.sets.save(makeSet({ id: 'a' }));
     let concurrent: Promise<unknown> | undefined;
@@ -279,59 +277,29 @@ describe('scheduling and configuration', () => {
     expect(gateway.remote.has('a')).toBe(true);
   });
 
-  it('does nothing without configuration or while offline, keeping the outbox', async () => {
+  it('does nothing while signed out or offline, keeping the outbox', async () => {
     await ports.sets.save(makeSet({ id: 'a' }));
     online = false;
     expect(await sync.syncNow()).toMatchObject({ phase: 'offline', pending: 1 });
     online = true;
-    await sync.saveConfig({ url: '', token: '' });
-    expect(await sync.syncNow()).toMatchObject({ phase: 'disabled' });
+    userId = undefined;
+    expect(await sync.syncNow()).toMatchObject({ phase: 'disabled', pending: 1, stopped: false });
     expect(gateway.pushes).toEqual([]);
+    expect(gateway.pulls).toEqual([]);
     expect(await ports.outbox.count()).toBe(1);
   });
 
-  it('re-queues everything and resets the cursor when the URL changes', async () => {
-    await ports.sets.save(makeSet({ id: 'a' }));
-    await ports.sets.save(makeSet({ id: 'b' }));
-    await ports.sets.softDelete('b', 5000);
-    await sync.syncNow();
-    expect(await ports.outbox.count()).toBe(0);
-
-    await sync.saveConfig({ url: 'https://script.google.com/macros/s/other/exec', token: 'secret' });
-    expect((await ports.syncState.load()).cursor).toBeUndefined();
-    expect((await ports.outbox.listPending()).map((e) => e.id).sort()).toEqual(['a', 'b']);
-    expect(await ports.syncState.load()).toEqual({ url: 'https://script.google.com/macros/s/other/exec', token: 'secret' });
-    // Same URL, new token: nothing is re-queued.
-    await sync.syncNow();
-    await sync.saveConfig({ url: 'https://script.google.com/macros/s/other/exec', token: 'secret' });
-    expect(await ports.outbox.count()).toBe(0);
-  });
-
-  it('never lets a sync that races saveConfig leak the old URL or cursor into the new configuration', async () => {
-    const OTHER = 'https://script.google.com/macros/s/other/exec';
-    await ports.sets.save(makeSet({ id: 'a' }));
-    gateway.put(makeSet({ id: 'r1' }));
-    await sync.syncNow();
-    expect((await ports.syncState.load()).cursor).toBe('2');
-    gateway.urls.length = 0;
-
-    // The user saves a new URL and a timer/focus sync fires in the same tick.
-    const saving = sync.saveConfig({ url: OTHER, token: 'secret' });
-    const racing = sync.syncNow();
-    await Promise.all([saving, racing]);
-    await sync.syncNow();
-
-    expect(gateway.urls.every((u) => u === OTHER)).toBe(true);
-    expect((await ports.syncState.load()).url).toBe(OTHER);
-    // The new Sheet received the full history: both local sets were pushed to it, pulled from scratch.
-    expect(gateway.pushes.flat().map((op) => (op.op === 'upsert' ? op.set.id : op.id)).sort()).toEqual(['a', 'a', 'r1']);
-    expect(gateway.pulls.at(-2)).toBeUndefined();
+  it('is disabled on start while signed out and idle once signed in', async () => {
+    userId = undefined;
+    expect(await createSyncService(ports, gateway, identity).start()).toMatchObject({ phase: 'disabled' });
+    userId = 'u1';
+    expect(await createSyncService(ports, gateway, identity).start()).toMatchObject({ phase: 'idle' });
   });
 
   it('stops retrying after a permanent error until the user acts, and keeps retrying transient ones', async () => {
     await ports.sets.save(makeSet({ id: 'a' }));
-    gateway.failNext = new SyncError('Wrong token', true);
-    expect(await sync.syncNow()).toMatchObject({ phase: 'error', stopped: true, lastError: 'Wrong token', pending: 1 });
+    gateway.failNext = new SyncError('Sign in again to keep syncing', true);
+    expect(await sync.syncNow()).toMatchObject({ phase: 'error', stopped: true, lastError: 'Sign in again to keep syncing', pending: 1 });
     expect(liveTimers()).toEqual([]); // no retry timer
 
     // Automatic triggers (new set, back online, app in foreground) do not hit the server either.
@@ -342,28 +310,148 @@ describe('scheduling and configuration', () => {
     expect(gateway.pushes).toHaveLength(1);
     expect(sync.getStatus()).toMatchObject({ phase: 'error', stopped: true, pending: 2 });
 
-    // Saving the settings again (or tapping "Sync now") lifts the pause.
-    await sync.saveConfig(CONFIG);
-    expect(sync.getStatus()).toMatchObject({ phase: 'idle', stopped: false });
-    expect(await sync.autoSync()).toMatchObject({ phase: 'idle', pending: 0 });
+    // Signing in again (or tapping "Sync now") lifts the pause.
+    expect(await sync.syncNow()).toMatchObject({ phase: 'idle', stopped: false, pending: 0 });
 
     gateway.failNext = new SyncError('Sync timed out');
     expect(await sync.syncNow()).toMatchObject({ phase: 'error', stopped: false });
     expect(liveTimers().map((t) => t.ms)).toEqual([15_000]);
   });
 
-  it('refuses to store a sync URL outside script.google.com', async () => {
-    await expect(sync.saveConfig({ url: 'https://evil.example/exec', token: 'secret' })).rejects.toThrow('must be on https://script.google.com/');
-    await expect(sync.saveConfig({ url: 'http://script.google.com/macros/s/x/exec', token: 'secret' })).rejects.toThrow('https://');
-    expect((await ports.syncState.load()).url).toBe(CONFIG.url);
-    expect(await sync.testConnection({ url: 'https://evil.example/exec', token: 'secret' })).toEqual({ ok: true }); // fake gateway: the real one refuses, see its tests
+  it('restores persisted status on start', async () => {
+    await sync.syncNow();
+    const restarted = createSyncService(ports, gateway, identity, { now: () => clock });
+    expect(await restarted.start()).toMatchObject({ phase: 'idle', lastSyncAt: clock });
+  });
+});
+
+describe('account ownership', () => {
+  const ids = async () => (await ports.sets.listAll(true)).map((x) => x.id).sort();
+
+  beforeEach(async () => {
+    await ports.syncState.save({}); // a device that was never signed in
   });
 
-  it('restores persisted status on start and tests the connection without syncing', async () => {
+  it('adopts the history already on the device at the first sign-in and uploads all of it', async () => {
+    await ports.sets.save(makeSet({ id: 'a' }));
+    await ports.sets.save(makeSet({ id: 'b' }));
+    await ports.sets.softDelete('b', 5000);
+    await ports.outbox.acknowledge(await ports.outbox.listPending()); // nothing queued: it was synced to the old Sheet
+    expect(await ports.outbox.count()).toBe(0);
+
+    const status = await sync.syncNow();
+    expect(status).toMatchObject({ phase: 'idle', pending: 0 });
+    expect([...gateway.remote.keys()].sort()).toEqual(['a', 'b']);
+    expect(gateway.remote.get('b')).toMatchObject({ deleted: true });
+    expect(gateway.pulls).toEqual([undefined]);
+    expect((await ports.syncState.load()).owner).toBe('u1');
+  });
+
+  it('adopts a legacy Sheet configuration without keeping its URL, token or cursor', async () => {
+    await ports.syncState.save({ url: 'https://script.google.com/macros/s/old/exec', token: 'secret', cursor: '9' } as never);
+    await ports.sets.save(makeSet({ id: 'a' }));
     await sync.syncNow();
-    const restarted = createSyncService(ports, gateway, { now: () => clock });
-    expect(await restarted.start()).toMatchObject({ phase: 'idle', lastSyncAt: clock });
-    expect(await sync.testConnection(CONFIG)).toEqual({ ok: true });
-    expect(await sync.testConnection({ ...CONFIG, token: 'nope' })).toEqual({ ok: false, error: 'Wrong token' });
+    const state = await ports.syncState.load();
+    expect(state).not.toHaveProperty('url');
+    expect(state).not.toHaveProperty('token');
+    expect(gateway.pulls).toEqual([undefined]); // the Sheet's cursor means nothing here
+  });
+
+  it('keeps everything when the same account signs in again', async () => {
+    await ports.sets.save(makeSet({ id: 'a' }));
+    await sync.syncNow();
+    userId = undefined;
+    await sync.syncNow(); // session lost (expired): data is kept
+    await ports.sets.save(makeSet({ id: 'offline-work' }));
+    userId = 'u1';
+    await sync.syncNow();
+    expect(await ids()).toEqual(['a', 'offline-work']);
+    expect(gateway.remote.has('offline-work')).toBe(true);
+    expect(gateway.pulls.at(-1)).toBe('1'); // incremental, not a fresh start
+  });
+
+  it('wipes the previous account before another one signs in, and never uploads it to the new account', async () => {
+    await ports.sets.save(makeSet({ id: 'mine' }));
+    await ports.plans.save({ date: '2026-01-05', routineId: 'push', exercises: [] } as never);
+    await sync.syncNow();
+    await ports.templates.save({ id: 'custom', title: 'CUSTOM', exercises: ['X'] });
+    await ports.prefs.save({ key: 'bench press' } as never);
+
+    // u2's account: empty except for one set of theirs.
+    gateway.remote.clear();
+    gateway.put(makeSet({ id: 'theirs', updatedAt: 50 }));
+    gateway.pushes.length = 0;
+    gateway.pulls.length = 0;
+    userId = 'u2';
+    const status = await sync.syncNow();
+
+    expect(await ids()).toEqual(['theirs']);
+    expect(gateway.pushes).toEqual([]);
+    expect(gateway.pulls).toEqual([undefined]); // full pull
+    expect(await ports.outbox.count()).toBe(0);
+    expect(await ports.plans.get('2026-01-05', 'push')).toBeUndefined();
+    expect(status.dataVersion).toBeGreaterThan(0);
+    expect(await ports.syncState.load()).toMatchObject({ owner: 'u2', cursor: '2' });
+    // Device settings are not the account's.
+    expect((await ports.templates.list()).map((r) => r.id)).toContain('custom');
+    expect(await ports.prefs.get('bench press')).toBeDefined();
+  });
+
+  it("does not carry the previous account's status over", async () => {
+    gateway.dropNext = 2;
+    await ports.sets.save(makeSet({ id: 'a' }));
+    gateway.rejectNext = [{ id: 'a', reason: 'weight' }];
+    await sync.syncNow();
+    expect(sync.getStatus()).toMatchObject({ ignoredRows: 2, rejectedSets: 1 });
+    gateway.remote.clear();
+    userId = 'u2';
+    const status = await sync.syncNow();
+    expect(status).toMatchObject({ ignoredRows: 0, rejectedSets: 0, phase: 'idle' });
+    expect((await ports.syncState.load()).rejected).toBeUndefined();
+  });
+
+  it('on sign-out wipes sets, outbox, plans and bookkeeping, and goes back to disabled', async () => {
+    await ports.sets.save(makeSet({ id: 'a' }));
+    await sync.syncNow();
+    await ports.sets.save(makeSet({ id: 'unsynced' }));
+    await ports.templates.save({ id: 'custom', title: 'CUSTOM', exercises: ['X'] });
+    userId = undefined;
+    const before = sync.getStatus().dataVersion;
+
+    await sync.detachAccount();
+
+    expect(await ports.sets.listAll(true)).toEqual([]);
+    expect(await ports.outbox.count()).toBe(0);
+    expect(await ports.syncState.load()).toEqual({});
+    expect(sync.getStatus()).toMatchObject({ phase: 'disabled', pending: 0, lastSyncAt: undefined, stopped: false });
+    expect(sync.getStatus().dataVersion).toBeGreaterThan(before);
+    expect((await ports.templates.list()).map((r) => r.id)).toContain('custom');
+  });
+
+  it('lets the next person claim the device after a sign-out (no owner is left behind)', async () => {
+    await ports.sets.save(makeSet({ id: 'a' }));
+    await sync.syncNow();
+    userId = undefined;
+    await sync.detachAccount();
+
+    await ports.sets.save(makeSet({ id: 'logged-while-signed-out' })); // local-first: logging still works
+    gateway.remote.clear();
+    userId = 'u2';
+    await sync.syncNow();
+    expect(await ids()).toEqual(['logged-while-signed-out']);
+    expect([...gateway.remote.keys()]).toEqual(['logged-while-signed-out']);
+  });
+
+  it('lets a sync that is already running finish before the sign-out wipe, and nothing refills it afterwards', async () => {
+    await ports.sets.save(makeSet({ id: 'a' }));
+    gateway.duringPush = async () => {
+      userId = undefined; // the session ends while the request is in flight
+    };
+    const running = sync.syncNow();
+    const detaching = sync.detachAccount();
+    await Promise.all([running, detaching]);
+    await sync.syncNow(); // a later trigger finds nobody signed in
+    expect(await ports.sets.listAll(true)).toEqual([]);
+    expect(sync.getStatus().phase).toBe('disabled');
   });
 });

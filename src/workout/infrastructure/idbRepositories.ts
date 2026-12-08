@@ -273,16 +273,35 @@ export function createPlanRepository(open: DbSource): SessionPlanRepository {
   };
 }
 
+/** Transaction over everything that belongs to an account, device settings excluded. */
+const accountTx = (db: Db) => db.transaction(['sets', 'outbox', 'plans', 'meta'], 'readwrite');
+
+/** Empties the account's data inside `tx`. The outbox counter in `meta` is kept: it only ever grows. */
+async function wipeAccountData(tx: ReturnType<typeof accountTx>): Promise<void> {
+  await Promise.all([tx.objectStore('sets').clear(), tx.objectStore('outbox').clear(), tx.objectStore('plans').clear(), tx.objectStore('meta').delete(META_SYNC)]);
+}
+
 export function createSyncStateRepository(open: DbSource): SyncStateRepository {
   return {
-    load: async () => ((await (await open()).get('meta', META_SYNC)) as SyncState | undefined) ?? { url: '', token: '' },
+    load: async () => ((await (await open()).get('meta', META_SYNC)) as SyncState | undefined) ?? {},
     async save(state) {
       await (await open()).put('meta', state, META_SYNC);
     },
-    async switchRemote(config) {
+    async adoptLocalData(owner) {
       const tx = writeTx(await open());
-      await tx.objectStore('meta').put({ url: config.url, token: config.token }, META_SYNC);
+      await tx.objectStore('meta').put({ owner }, META_SYNC);
       await enqueue(tx, await tx.objectStore('sets').getAllKeys());
+      await tx.done;
+    },
+    async replaceOwner(owner) {
+      const tx = accountTx(await open());
+      await wipeAccountData(tx);
+      await tx.objectStore('meta').put({ owner }, META_SYNC);
+      await tx.done;
+    },
+    async clearAccountData() {
+      const tx = accountTx(await open());
+      await wipeAccountData(tx);
       await tx.done;
     },
   };

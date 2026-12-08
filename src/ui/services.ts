@@ -5,9 +5,9 @@ import type { Ports, SetRepository } from '../workout/application/ports';
 import { createAccountService, type AccountService, type AccountState } from '../account/application/accountService';
 import { createSupabaseAuthGateway, unavailableAuthGateway } from '../account/infrastructure/supabaseAuthGateway';
 import { createSupabaseClient } from '../account/infrastructure/supabaseClient';
-import { createAppsScriptGateway } from '../workout/infrastructure/appsScriptGateway';
 import { createDbSource, type DbEvent } from '../workout/infrastructure/db';
 import { createIdbPorts } from '../workout/infrastructure/idbRepositories';
+import { createSupabaseSyncGateway, unavailableSyncGateway } from '../workout/infrastructure/supabaseSyncGateway';
 import { notices } from './notices';
 
 export interface Services {
@@ -57,21 +57,28 @@ export async function createServices(): Promise<Services> {
   // Ask the browser not to evict the data under storage pressure (it is the only copy until synced).
   void navigator.storage?.persist?.().catch(() => undefined);
   const base = createIdbPorts(open);
-  const sync = createSyncService(base, createAppsScriptGateway(), {
-    isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
-  });
   const supabase = createSupabaseClient({
     url: import.meta.env.VITE_SUPABASE_URL,
     publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
   });
-  const account = createAccountService(supabase ? createSupabaseAuthGateway(supabase.auth) : unavailableAuthGateway);
+  const auth = supabase ? createSupabaseAuthGateway(supabase.auth) : unavailableAuthGateway;
+  const sync = createSyncService(
+    base,
+    supabase ? createSupabaseSyncGateway({ rpc: (fn, args) => supabase.rpc(fn, args) }) : unavailableSyncGateway,
+    { userId: async () => (await auth.currentUser())?.id },
+    { isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false },
+  );
+  // Signing out clears the account's data from this device (after the session has ended).
+  const account = createAccountService(auth, { onSignedOut: () => sync.detachAccount() });
+  // Signing in (or another user, or a lost session) is an explicit sync request: it also lifts a pause.
+  account.subscribe(() => void sync.syncNow());
   const ports: Ports = { ...base, sets: withSyncTrigger(base.sets, () => void sync.notifyLocalChange()) };
   return { ports, workout: createWorkoutService(ports), sync, account };
 }
 
 /** Starts sync and wires the browser triggers (app start, back online, app brought to foreground). */
 export function attachSyncTriggers(sync: SyncService): () => void {
-  // Automatic triggers respect the pause after a permanent error (wrong token, bad URL).
+  // Automatic triggers respect the pause after a permanent error (session ended).
   const onOnline = () => void sync.autoSync();
   const onVisible = () => {
     if (document.visibilityState === 'visible') void sync.autoSync();

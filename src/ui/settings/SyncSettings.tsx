@@ -1,40 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useServices, useSyncStatus } from '../services';
 
 const PHASE_LABELS = {
-  disabled: 'Not set up',
+  disabled: 'Sign in to back up your training',
   idle: 'Up to date',
   syncing: 'Syncing…',
   offline: 'Offline — will sync when back online',
   error: 'Error',
 } as const;
 
-/** Google Sheets sync: connection details (kept on this device), manual actions and status. */
+/** Cloud sync of the signed-in account: manual action and status. Signing in lives in the Account section. */
 export function SyncSettings() {
   const { sync } = useServices();
   const status = useSyncStatus();
-  const [url, setUrl] = useState('');
-  const [token, setToken] = useState('');
-  const [saved, setSaved] = useState({ url: '', token: '' });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    void sync.getConfig().then((c) => {
-      setUrl(c.url);
-      setToken(c.token);
-      setSaved(c);
-    });
-  }, [sync]);
-
-  const dirty = url.trim() !== saved.url || token.trim() !== saved.token;
-  const filled = url.trim() !== '' && token.trim() !== '';
-
-  const run = async (work: () => Promise<string>) => {
+  const onSync = async () => {
     setBusy(true);
     setMessage(null);
     try {
-      setMessage(await work());
+      const result = await sync.syncNow();
+      setMessage(result.phase === 'error' ? `Sync failed: ${result.lastError ?? 'unknown error'}` : PHASE_LABELS[result.phase]);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));
     } finally {
@@ -42,80 +29,19 @@ export function SyncSettings() {
     }
   };
 
-  const save = async () => {
-    await sync.saveConfig({ url, token });
-    setSaved(await sync.getConfig());
-  };
-
-  const onTest = () =>
-    run(async () => {
-      const result = await sync.testConnection({ url, token });
-      return result.ok ? 'Connection OK' : `Connection failed: ${result.error}`;
-    });
-
-  const onSave = () =>
-    run(async () => {
-      await save();
-      void sync.syncNow();
-      return 'Saved';
-    });
-
-  const onSync = () =>
-    run(async () => {
-      if (dirty) await save();
-      const result = await sync.syncNow();
-      return result.phase === 'error' ? `Sync failed: ${result.lastError ?? 'unknown error'}` : PHASE_LABELS[result.phase];
-    });
-
   const pendingLabel = status.pending === 1 ? '1 set waiting' : `${status.pending} sets waiting`;
   const statusLabel =
     status.phase === 'idle' && status.pending > 0
       ? pendingLabel
       : status.phase === 'error' && status.stopped
-        ? 'Stopped — fix the problem below, then Sync now'
+        ? 'Paused — see the error below, then Sync now'
         : PHASE_LABELS[status.phase];
 
   return (
     <section className="section">
-      <h2 className="section-label">Google Sheets sync</h2>
-      <div className="group">
-        <label className="field">
-          <span>Apps Script URL</span>
-          <input
-            className="text-input"
-            type="url"
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder="https://script.google.com/macros/s/…/exec"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span>Token</span>
-          <input
-            className="text-input"
-            type="password"
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder="Same value as SYNC_TOKEN"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-          />
-        </label>
-      </div>
-      <button type="button" className="primary sync-save" disabled={busy || !dirty} onClick={onSave}>
-        Save
-      </button>
+      <h2 className="section-label">Sync</h2>
       <div className="form-actions">
-        <button type="button" className="secondary" disabled={busy || !filled} onClick={onTest}>
-          Test connection
-        </button>
-        <button type="button" className="secondary" disabled={busy || !filled || status.phase === 'syncing'} onClick={onSync}>
+        <button type="button" className="secondary" disabled={busy || status.phase === 'disabled' || status.phase === 'syncing'} onClick={onSync}>
           Sync now
         </button>
       </div>
@@ -141,7 +67,7 @@ export function SyncSettings() {
           <div className="kv">
             <dt>Not accepted</dt>
             <dd className="sync-error">
-              {status.rejectedSets} {status.rejectedSets === 1 ? 'set was' : 'sets were'} refused by the Sheet
+              {status.rejectedSets} {status.rejectedSets === 1 ? 'set was' : 'sets were'} refused by the server
               {status.rejectedReason ? ` (${status.rejectedReason})` : ''} and {status.rejectedSets === 1 ? 'is' : 'are'} only on this device
             </dd>
           </div>
@@ -150,7 +76,7 @@ export function SyncSettings() {
           <div className="kv">
             <dt>Ignored rows</dt>
             <dd className="sync-error">
-              {status.ignoredRows} in the Sheet {status.ignoredRows === 1 ? 'is not a valid set' : 'are not valid sets'} (edited by hand?)
+              {status.ignoredRows} from your account {status.ignoredRows === 1 ? 'is not a valid set' : 'are not valid sets'} and {status.ignoredRows === 1 ? 'was' : 'were'} skipped
             </dd>
           </div>
         )}

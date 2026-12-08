@@ -101,18 +101,11 @@ export interface SessionPlanRepository {
  */
 export type SyncOp = { op: 'upsert'; set: SetEntry } | { op: 'delete'; id: string; updatedAt: number; set: SetEntry };
 
-export interface SyncConfig {
-  /** Apps Script web app URL (…/exec). */
-  url: string;
-  /** Shared secret; must match the SYNC_TOKEN script property. */
-  token: string;
-}
-
 export interface PullResult {
   sets: SetEntry[];
   /** Opaque server cursor to send as `since` on the next pull. */
   cursor?: string;
-  /** Remote rows that were not valid sets (hand-edited Sheet rows) and were left out of `sets`. */
+  /** Remote rows that were not valid sets and were left out of `sets`. */
   dropped: number;
 }
 
@@ -124,8 +117,8 @@ export interface RejectedChange {
 }
 
 /**
- * A sync failure. `permanent` means repeating the same request cannot succeed (wrong token,
- * unusable URL, outdated script): the user has to change something first.
+ * A sync failure. `permanent` means repeating the same request cannot succeed (session ended,
+ * request refused): the user has to change something first.
  */
 export class SyncError extends Error {
   constructor(
@@ -148,21 +141,29 @@ export interface PushResult {
 }
 
 /**
- * Remote store. Every method rejects (with a `SyncError` when it knows why) unless the remote
- * explicitly confirmed success.
+ * Remote store of the signed-in account. Every method rejects (with a `SyncError` when it knows
+ * why) unless the remote explicitly confirmed success.
  */
 export interface SyncGateway {
-  push(config: SyncConfig, ops: SyncOp[]): Promise<PushResult>;
-  pull(config: SyncConfig, since?: string): Promise<PullResult>;
-  ping(config: SyncConfig): Promise<void>;
+  push(ops: SyncOp[]): Promise<PushResult>;
+  pull(since?: string): Promise<PullResult>;
+  ping(): Promise<void>;
 }
 
-/** Sync configuration and bookkeeping, kept on the device. */
-export interface SyncState extends SyncConfig {
+/** Who is signed in. Sync is on exactly while there is a user. */
+export interface SyncIdentity {
+  /** Id of the signed-in user, undefined when signed out. Rejects when that cannot be told right now. */
+  userId(): Promise<string | undefined>;
+}
+
+/** Sync bookkeeping, kept on the device. */
+export interface SyncState {
+  /** Id of the account whose data the local sets are. Unset until a first sign-in claims them. */
+  owner?: string;
   cursor?: string;
   lastSyncAt?: number;
   lastError?: string;
-  /** Invalid remote rows skipped by pulls since this remote was connected. */
+  /** Invalid remote rows skipped by pulls since this account was connected. */
   ignoredRows?: number;
   /** Sets the remote refused as invalid (id -> offending field); they exist only on this device. */
   rejected?: Record<string, string>;
@@ -172,11 +173,21 @@ export interface SyncStateRepository {
   load(): Promise<SyncState>;
   save(state: SyncState): Promise<void>;
   /**
-   * Point sync at a different remote, atomically: store the new config with every piece of
-   * bookkeeping of the old remote (cursor, last sync, errors) dropped, and queue every stored
-   * set (tombstones included) so the new remote receives the full history.
+   * First sign-in on a device that already holds data: the local sets become `owner`'s.
+   * Atomically stores `{ owner }` with every piece of old bookkeeping dropped and queues every
+   * stored set (tombstones included) so the account receives the full history.
    */
-  switchRemote(config: SyncConfig): Promise<void>;
+  adoptLocalData(owner: string): Promise<void>;
+  /**
+   * A different person signs in: atomically wipes sets, outbox, plans and sync bookkeeping (they
+   * belong to the previous owner) and stores `{ owner }`, so the next sync pulls from scratch.
+   */
+  replaceOwner(owner: string): Promise<void>;
+  /**
+   * Sign-out: atomically wipes sets, outbox, plans and sync bookkeeping, leaving no owner. Routines,
+   * weekly order and exercise prefs are device settings and stay.
+   */
+  clearAccountData(): Promise<void>;
 }
 
 export interface Ports {
