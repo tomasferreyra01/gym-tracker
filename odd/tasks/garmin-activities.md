@@ -95,12 +95,12 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
   - History shows the card under every listed session, using ranged requests.
   - Review fixes.
   - Tests for the cache rules and the card states.
-- [ ] T4 Real test: the user sets the secrets `GARMIN_API_KEY` and `GARMIN_OWNER_ID`, deploys the function with "Verify JWT" off, and sees a Fuerza activity in Log and History. Also verify the "Ver en Garmin Connect" link pattern.
+- [x] T4 Real test (user, on the Vercel preview of feat/garmin-activities): the user set the secrets, deployed the function with "Verify JWT with legacy secret" off, and saw the Garmin cards: "quedo perfecto". The "Ver en Garmin Connect" link (`/modern/activity/<id>`) opened the right activity in Garmin Connect (`connect.garmin.com/app/activity/.../25284752198`), so the API id is the Connect id.
 
 ## User actions needed
 - [x] Create the Personal API key at connect.garmin.com/app/settings/personalApiToken. Keep it in a password manager and never paste it in chat.
 - [x] Run the probe script in a separate terminal.
-- [ ] Later: set the two secrets in Supabase and deploy the function from the dashboard.
+- [x] Set the two secrets in Supabase and deploy the function from the dashboard.
 
 ## Progress
 - 2026-12-08: the user chose owner-only. Research done (official Python client source, Personal API FAQ). Strava plan parked. Doc created (dcee90d).
@@ -112,3 +112,7 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
   - Bounded correction cb73c2a fixed those and added History ranged requests: 29 files, 422 tests passing, tsc clean, build OK. Parent spot check: `npm test -- --run` gave 422 passed.
   - Not verified: the Edge Function has not been run (no Deno runner, no remote calls). It will be exercised in T4.
   - Next: T4.
+- 2026-12-08: the branch was pushed (user approved) and T4 verified by the user on the preview ("quedo perfecto"). All tasks are done. Next: the merge to main, when the user asks.
+- 2026-12-08: the user asked whether to also label sets in Garmin Connect, or to sync Liftrack sets to Garmin.
+  - Answer: no. Garmin calories are computed from heart rate and the user profile (Firstbeat), not from exercise labels; a forum report says labeling afterwards did not change calories.
+  - The Personal API is read-only, so pushing sets to Garmin is not possible with it. Writing to Garmin stays out of scope.
