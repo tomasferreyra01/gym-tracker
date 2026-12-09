@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtDuration, fmtNum, fmtPercent, fmtSet, fmtVolume, parseNum, relativeTime } from './format';
+import { fmtCalories, fmtDuration, fmtHeartRate, fmtWatchDuration, fmtNum, fmtPercent, fmtSet, fmtVolume, parseNum, relativeTime } from './format';
 
 describe('format helpers', () => {
   it('formats numbers without float noise', () => {
@@ -58,5 +58,18 @@ describe('relativeTime', () => {
     expect(ago(5 * 3_600_000)).toBe('hace 5 horas');
     expect(ago(24 * 3_600_000)).toBe('ayer');
     expect(ago(3 * 24 * 3_600_000)).toBe('hace 3 días');
+  });
+});
+
+describe('watch formatting', () => {
+  it('rounds durations to minutes', () => {
+    expect(fmtWatchDuration(5940)).toBe('1 h 39 min');
+    expect(fmtWatchDuration(2700)).toBe('45 min');
+    expect(fmtWatchDuration(3600)).toBe('1 h 0 min');
+    expect(fmtWatchDuration(29)).toBe('0 min');
+  });
+  it('rounds calories and heart rate', () => {
+    expect(fmtCalories(558.4)).toBe('558 kcal');
+    expect(fmtHeartRate(111.6)).toBe('112 ppm');
   });
 });

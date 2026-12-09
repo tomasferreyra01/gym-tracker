@@ -75,3 +75,15 @@ export function relativeTime(fromMs: number, nowMs: number): string {
   if (hours < 24) return RELATIVE.format(-hours, 'hour');
   return RELATIVE.format(-Math.floor(hours / 24), 'day');
 }
+
+/** A watch activity's length in whole minutes: "45 min", "1 h 39 min". */
+export function fmtWatchDuration(seconds: number): string {
+  const minutes = Math.max(0, Math.round(seconds / 60));
+  const h = Math.floor(minutes / 60);
+  return h > 0 ? `${h} h ${minutes % 60} min` : `${minutes} min`;
+}
+
+export const fmtCalories = (kcal: number) => `${Math.round(kcal)} kcal`;
+
+/** Heart rate in beats per minute ("ppm" in Spanish). */
+export const fmtHeartRate = (bpm: number) => `${Math.round(bpm)} ppm`;
