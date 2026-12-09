@@ -129,3 +129,4 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
   - Now: the official Standard wordmark from `Garmin-Logo-Without-Delta.zip`, trimmed of its built-in clear space and scaled to 330×47. White in dark mode and black in light mode, through `<picture>`. Shown 14 px tall and aligned with the card edge, with 14 px clear space below.
   - "Ver en Garmin Connect" is now semibold in `--accent-2`.
   - Checks: tsc clean, 422/422 tests, build OK. Pushed for the preview.
+- 2026-12-09: commit 0f903b5. The user supplied a white delta Garmin logo (transparent, 3794×1024), scaled to 300×81 and shown 22 px tall in dark mode. Light mode keeps the official black standard wordmark at 13 px until a black-letter delta version is available. Checks: tsc clean, 422/422 tests, build OK. Pushed for the preview.
