@@ -211,8 +211,8 @@ main {
 .group, .exercise, .hero { background-color: var(--card); background-image: linear-gradient(180deg, var(--glass-sheen), transparent 48px); box-shadow: inset 0 var(--hair) 0 var(--glass-edge), inset 0 0 0 var(--hair) var(--glass-rim), var(--elev-1); border-radius: var(--r-group); }
 .group { overflow: hidden; margin: 0; padding: 0; list-style: none; --sep-inset: var(--gap); }
 .group + .group { margin-top: 12px; }
-.group > * + *, .set-list > * + * { position: relative; }
-.group > * + *::before, .set-list > * + *::before { content: ''; position: absolute; top: 0; left: var(--sep-inset); right: 0; height: var(--hair); background: var(--hairline); pointer-events: none; }
+.group > * + *, .watch-card .kv-list > * + *, .set-list > * + * { position: relative; }
+.group > * + *::before, .watch-card .kv-list > * + *::before, .set-list > * + *::before { content: ''; position: absolute; top: 0; left: var(--sep-inset); right: 0; height: var(--hair); background: var(--hairline); pointer-events: none; }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px var(--gap); text-align: left; }
 button.row:active { background: var(--fill); transition-duration: 0s; } /* press shows at once, release fades */
 .kv-list { margin: 0; }
@@ -594,3 +594,18 @@ main.signin {
   *, *::before, *::after { transition: none !important; animation: none !important; }
   .routine-chips { scroll-behavior: auto; }
 }
+
+/* Garmin activity card */
+/* Keeps the section label inset, so the logo starts on the same column as the card's text; the extra margin
+   gives it the clear space Garmin asks for (its letter height). */
+.watch-label { margin-bottom: 6px; }
+/* Dark shows the delta logo (letters ~57% of its height); light shows the letters-only wordmark. Both read at ~13px letters. */
+.watch-logo { display: block; height: 22px; width: auto; }
+@media (prefers-color-scheme: light) {
+  .watch-logo { height: 13px; }
+}
+.watch-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 44px; padding: 11px var(--gap); }
+.watch-head h3 { font-size: var(--t-body); font-weight: 600; }
+.watch-head span { color: var(--text-2); }
+.watch-link { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 11px var(--gap); color: var(--accent-2); font-weight: 600; text-decoration: none; }
+.watch-link:active { background: var(--fill); transition-duration: 0s; }

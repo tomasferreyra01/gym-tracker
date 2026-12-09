@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { sessionStats, weekStrip, type StripDay } from '../../workout/domain/dashboard';
 import { groupSessions, prSetIds, type SessionGroup } from '../../workout/domain/stats';
 import { fromLocalDate } from '../../workout/domain/dates';
@@ -6,6 +6,8 @@ import { SetList } from '../log/SetList';
 import { fmtDuration, fmtVolume, routineTitle } from '../format';
 import { useToday } from '../useToday';
 import { useServices } from '../services';
+import { WatchActivityCards, WatchKeyNote } from '../watch/WatchActivityCard';
+import { useWatchDays } from '../watch/useWatchDays';
 
 const PAGE = 20;
 
@@ -22,6 +24,9 @@ export function HistoryScreen({ active, dataVersion }: { active: boolean; dataVe
   const [shown, setShown] = useState(PAGE);
   const [trainedDays, setTrainedDays] = useState<StripDay[]>([]);
   const today = useToday();
+  // One request for the span of the sessions shown; "Mostrar anteriores" only asks for what is new.
+  const shownDates = useMemo(() => (sessions ?? []).slice(0, shown).map((d) => d.date), [sessions, shown]);
+  const watchRange = useWatchDays(shownDates, active);
 
   const load = useCallback(async () => {
     const [sets, routines] = await Promise.all([ports.sets.listAll(), workout.getRoutines()]);
@@ -43,18 +48,22 @@ export function HistoryScreen({ active, dataVersion }: { active: boolean; dataVe
       {sessions !== null && sessions.length > 0 && <WeekStrip days={trainedDays} />}
       {sessions === null && <p className="empty">Cargando…</p>}
       {sessions?.length === 0 && <p className="empty">Todavía no registraste series.</p>}
+      <WatchKeyNote range={watchRange} />
       {sessions?.slice(0, shown).map((day) => (
-        <section key={day.date} className="section">
-          <div className="group session-card">
-            <SessionHead day={day} title={titles[day.routineId]} prIds={prIds} />
-            {day.exercises.map((ex) => (
-              <div key={ex.exercise} className="history-ex">
-                <h3>{ex.exercise}</h3>
-                <SetList sets={ex.sets} prIds={prIds} onChanged={() => void load()} />
-              </div>
-            ))}
-          </div>
-        </section>
+        <Fragment key={day.date}>
+          <section className="section">
+            <div className="group session-card">
+              <SessionHead day={day} title={titles[day.routineId]} prIds={prIds} />
+              {day.exercises.map((ex) => (
+                <div key={ex.exercise} className="history-ex">
+                  <h3>{ex.exercise}</h3>
+                  <SetList sets={ex.sets} prIds={prIds} onChanged={() => void load()} />
+                </div>
+              ))}
+            </div>
+          </section>
+          <WatchActivityCards range={watchRange} date={day.date} />
+        </Fragment>
       ))}
       {sessions && sessions.length > shown && (
         <button type="button" className="secondary more-btn" onClick={() => setShown(shown + PAGE)}>
