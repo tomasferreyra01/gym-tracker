@@ -10,6 +10,8 @@ import { createAppsScriptGateway } from '../workout/infrastructure/appsScriptGat
 import { createDbSource, type DbEvent } from '../workout/infrastructure/db';
 import { createIdbPorts } from '../workout/infrastructure/idbRepositories';
 import { createSupabaseSyncGateway, unavailableSyncGateway } from '../workout/infrastructure/supabaseSyncGateway';
+import type { WatchActivities } from '../watch/application/ports';
+import { createGarminWatchActivities, disabledWatchActivities } from '../watch/infrastructure/garminWatch';
 import { notices } from './notices';
 
 export interface Services {
@@ -17,6 +19,8 @@ export interface Services {
   workout: WorkoutService;
   sync: SyncService;
   account: AccountService;
+  /** the owner's watch activities (disabled for everyone else) */
+  watch: WatchActivities;
   /** one-shot import of the Google Sheet history */
   importer: ImportService;
 }
@@ -78,7 +82,10 @@ export async function createServices(): Promise<Services> {
   account.subscribe(() => void sync.syncNow());
   const ports: Ports = { ...base, sets: withSyncTrigger(base.sets, () => void sync.notifyLocalChange()) };
   const importer = createImportService(base, createAppsScriptGateway(), () => void sync.notifyLocalChange());
-  return { ports, workout: createWorkoutService(ports), sync, account, importer };
+  const watch = supabase
+    ? createGarminWatchActivities(supabase.functions, () => account.getState().status === 'signed-in')
+    : disabledWatchActivities;
+  return { ports, workout: createWorkoutService(ports), sync, account, watch, importer };
 }
 
 /** Starts sync and wires the browser triggers (app start, back online, app brought to foreground). */
