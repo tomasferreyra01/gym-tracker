@@ -60,7 +60,7 @@ export default defineConfig(({ mode }) => ({
     cspPlugin(supabaseOriginOf(loadEnv(mode, process.cwd(), 'VITE_').VITE_SUPABASE_URL)),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['apple-touch-icon.png', 'icon.svg'],
+      includeAssets: ['apple-touch-icon.png', 'favicon.png'],
       manifest: {
         name: 'Liftrack',
         short_name: 'Liftrack',

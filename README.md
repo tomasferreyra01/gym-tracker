@@ -22,7 +22,7 @@ npm run preview    # serve dist/ locally
 ```
 
 `VITE_BASE` sets the public base path (default `/`), e.g. `VITE_BASE=/gym-tracker/ npm run build`.
-Icons are generated from `public/icon.svg` with `scripts/generate-icons.sh` (macOS `sips`).
+Icons are generated from `assets/icon-source.png` with `scripts/generate-icons.sh` (macOS `sips`).
 
 ## Deploy to GitHub Pages
 
