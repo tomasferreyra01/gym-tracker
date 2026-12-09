@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { sessionStats, weekStrip, type StripDay } from '../../workout/domain/dashboard';
 import { groupSessions, prSetIds, type SessionGroup } from '../../workout/domain/stats';
 import { fromLocalDate } from '../../workout/domain/dates';
@@ -6,6 +6,7 @@ import { SetList } from '../log/SetList';
 import { fmtDuration, fmtVolume, routineTitle } from '../format';
 import { useToday } from '../useToday';
 import { useServices } from '../services';
+import { WatchActivityCards } from '../watch/WatchActivityCard';
 
 const PAGE = 20;
 
@@ -43,8 +44,9 @@ export function HistoryScreen({ active, dataVersion }: { active: boolean; dataVe
       {sessions !== null && sessions.length > 0 && <WeekStrip days={trainedDays} />}
       {sessions === null && <p className="empty">Cargando…</p>}
       {sessions?.length === 0 && <p className="empty">Todavía no registraste series.</p>}
-      {sessions?.slice(0, shown).map((day) => (
-        <section key={day.date} className="section">
+      {sessions?.slice(0, shown).map((day, i) => (
+        <Fragment key={day.date}>
+        <section className="section">
           <div className="group session-card">
             <SessionHead day={day} title={titles[day.routineId]} prIds={prIds} />
             {day.exercises.map((ex) => (
@@ -55,6 +57,9 @@ export function HistoryScreen({ active, dataVersion }: { active: boolean; dataVe
             ))}
           </div>
         </section>
+        {/* One request, for the newest session only: never one per listed day. */}
+        {i === 0 && <WatchActivityCards date={day.date} active={active} />}
+        </Fragment>
       ))}
       {sessions && sessions.length > shown && (
         <button type="button" className="secondary more-btn" onClick={() => setShown(shown + PAGE)}>

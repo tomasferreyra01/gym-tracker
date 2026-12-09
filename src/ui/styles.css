@@ -593,3 +593,9 @@ main.signin {
   *, *::before, *::after { transition: none !important; animation: none !important; }
   .routine-chips { scroll-behavior: auto; }
 }
+
+/* Garmin activity card */
+.watch-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px var(--gap) 0; }
+.watch-head h3 { font-size: var(--t-body); font-weight: 600; }
+.watch-head span { color: var(--text-2); font-size: var(--t-label); }
+.watch-link { display: block; padding: 11px var(--gap) 13px; font-size: var(--t-label); color: var(--accent); text-decoration: none; }

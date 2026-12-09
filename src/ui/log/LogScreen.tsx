@@ -12,6 +12,7 @@ import { ExercisePicker } from '../shared/ExercisePicker';
 import { PlusIcon } from '../shared/icons';
 import { RoutineChips } from '../shared/RoutineChips';
 import { ExerciseSection } from './ExerciseSection';
+import { WatchActivityCards } from '../watch/WatchActivityCard';
 import { TodayHero } from './TodayHero';
 
 /** "Martes, 8 dic": es-AR writes weekdays in lowercase, the rest of the app capitalizes them. */
@@ -167,6 +168,8 @@ export function LogScreen({ active, dataVersion }: Props) {
           </div>
         </>
       )}
+
+      <WatchActivityCards date={date} active={active} />
 
       {picker && (
         <ExercisePicker
