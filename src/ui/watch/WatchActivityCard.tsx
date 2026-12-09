@@ -2,7 +2,8 @@ import type { WatchActivity } from '../../watch/domain/activity';
 import { fmtCalories, fmtHeartRate, fmtWatchDuration } from '../format';
 import type { WatchRange } from '../../watch/application/ports';
 import { ArrowUpRightIcon } from '../shared/icons';
-import garminTag from './garmin-tag.png';
+import garminLogoBlack from './garmin-logo-black.png';
+import garminLogoWhite from './garmin-logo-white.png';
 
 /** Kept in one place: the web address pattern of an activity in Garmin Connect is not verified yet. */
 export const garminActivityUrl = (id: string) => `https://connect.garmin.com/modern/activity/${id}`;
@@ -47,9 +48,14 @@ export function WatchActivityCards({ range, date }: { range: WatchRange | undefi
   if (activities.length === 0) return null;
   return (
     <section className="section" aria-label="Garmin">
-      <h2 className="section-label">
-        {/* Garmin's official tag, only scaled (never recolored or cropped), shown only where Garmin data is. */}
-        <img className="watch-tag" src={garminTag} alt="Garmin" width={52} height={18} />
+      <h2 className="section-label watch-label">
+        {/* Garmin's official standard logo, in the white or black version its style guide allows for the
+            theme. Only trimmed to its letters and scaled; its clear space comes from the layout. Shown only
+            where Garmin data is. */}
+        <picture>
+          <source srcSet={garminLogoWhite} media="(prefers-color-scheme: dark)" />
+          <img className="watch-logo" src={garminLogoBlack} alt="Garmin" width={98} height={14} />
+        </picture>
       </h2>
       {activities.map((a) => (
         <ActivityCard key={a.id} activity={a} />

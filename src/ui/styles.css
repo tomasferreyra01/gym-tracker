@@ -595,9 +595,11 @@ main.signin {
 }
 
 /* Garmin activity card */
-.watch-tag { display: block; height: 18px; width: auto; }
+/* Aligned with the card's edge; the extra margin gives the logo the clear space Garmin asks for (its letter height). */
+.watch-label { padding: 0; margin-bottom: 6px; }
+.watch-logo { display: block; height: 14px; width: auto; }
 .watch-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 44px; padding: 11px var(--gap); }
 .watch-head h3 { font-size: var(--t-body); font-weight: 600; }
 .watch-head span { color: var(--text-2); }
-.watch-link { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 11px var(--gap); color: var(--accent); text-decoration: none; }
+.watch-link { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 11px var(--gap); color: var(--accent-2); font-weight: 600; text-decoration: none; }
 .watch-link:active { background: var(--fill); transition-duration: 0s; }
