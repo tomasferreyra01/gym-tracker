@@ -133,3 +133,4 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
 - 2026-12-09: merged into main and pushed (user: "mandalo a main").
   - main had advanced with d3c58b2 and 71ba8f5 from another session, so this was a non-fast-forward merge with no conflicts.
   - Checks on the merged tree before the push are recorded in the merge report.
+- 2026-12-09: the owner chose to put the logo back on the card edge (over the text column). Commit 33a1d73, fast-forwarded to main and pushed (user: "pushealo a main de una"). Build OK, 422/422 tests.
