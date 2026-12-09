@@ -191,7 +191,7 @@ main {
 
 /* Brand: a quiet wordmark above every screen's large title. */
 .brand { display: flex; align-items: center; gap: 7px; padding: 14px 0 0; font-size: var(--t-sub); font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
-.brand .icon { color: var(--accent-2); }
+.brand-logo { display: block; width: 22px; height: 22px; border-radius: 6px; }
 .brand-light { font-weight: 400; color: var(--text-2); }
 
 /* Screen chrome: large title, then an optional sticky bar of controls. */

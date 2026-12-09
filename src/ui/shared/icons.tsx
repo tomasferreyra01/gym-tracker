@@ -82,7 +82,7 @@ export const SwapIcon = (p: Props) => (
   </Icon>
 );
 
-/** Tab: a dumbbell, the same mark as the app icon. */
+/** Tab: a dumbbell, for logging sets. */
 export const LogIcon = (p: Props) => (
   <Icon {...p}>
     <path d="M6.5 6.5v11M17.5 6.5v11M3.5 9.5v5M20.5 9.5v5M6.5 12h11" />
