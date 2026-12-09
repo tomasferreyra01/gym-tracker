@@ -596,9 +596,9 @@ main.signin {
 }
 
 /* Garmin activity card */
-/* Flush with the card's edge (the owner's choice over the text column); the extra margin gives the logo the
-   clear space Garmin asks for (its letter height). */
-.watch-label { padding: 0; margin-bottom: 6px; }
+/* Halfway between the card's edge and its text column: flush looked like it spilled past the rounded corner,
+   the full inset looked too deep. The extra margin gives the logo Garmin's clear space (its letter height). */
+.watch-label { padding: 0 calc(var(--gap) / 2); margin-bottom: 6px; }
 /* Dark shows the delta logo (letters ~57% of its height); light shows the letters-only wordmark. Both read at ~13px letters. */
 .watch-logo { display: block; height: 22px; width: auto; }
 @media (prefers-color-scheme: light) {
