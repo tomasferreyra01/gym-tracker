@@ -130,3 +130,6 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
   - "Ver en Garmin Connect" is now semibold in `--accent-2`.
   - Checks: tsc clean, 422/422 tests, build OK. Pushed for the preview.
 - 2026-12-09: commit 0f903b5. The user supplied a white delta Garmin logo (transparent, 3794×1024), scaled to 300×81 and shown 22 px tall in dark mode. Light mode keeps the official black standard wordmark at 13 px until a black-letter delta version is available. Checks: tsc clean, 422/422 tests, build OK. Pushed for the preview.
+- 2026-12-09: merged into main and pushed (user: "mandalo a main").
+  - main had advanced with d3c58b2 and 71ba8f5 from another session, so this was a non-fast-forward merge with no conflicts.
+  - Checks on the merged tree before the push are recorded in the merge report.
