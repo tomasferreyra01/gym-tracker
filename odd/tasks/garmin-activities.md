@@ -57,11 +57,21 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
 - **The key stays server-side.** It lives only in Supabase Edge Function secrets, set by the user in the dashboard. It never goes into chat, code, the browser or git. Calling Garmin from the browser is ruled out (long-lived secret; CORS unknown).
 - **Owner gate on the server.** The function verifies the caller's JWT and compares the user id with `GARMIN_OWNER_ID`. Anyone else gets `{ enabled: false }`, and the client renders nothing. Friends never see the feature.
 - **Thin function, tested mapping.** The function is one Deno file that can be pasted in the dashboard editor.
-  - It lists the day with `startDate=endDate=<date>` and no type filter.
+  - It lists a date range with no type filter (see "Ranged requests").
   - It forwards only whitelisted fields (`activityId`, `activityName`, `activityType.typeKey`, `startTimeLocal`, `duration`, `calories`, `averageHR`, `maxHR`).
   - Mapping, the strength filter, matching the day by the `startTimeLocal` date, formatting and missing data live in `src/` with vitest tests on a synthetic fixture shaped like the T0 sample (no personal values).
 - **No new tables.** The token is exchanged per invocation and reused while the function instance is warm. Results are fetched live per day.
-- **Key expiry.** When Garmin refuses the key, the function returns `{ enabled: true, error: 'key_expired' }` and the card says so quietly. The user rotates the key yearly. Garmin emails a reminder a week before.
+- **Key expiry.**
+  - When the token exchange answers 401 or 403, the function returns `{ enabled: true, error: 'key_rejected' }` and the screen shows one quiet note.
+  - A 400 or any other failure returns `unavailable`, which renders nothing.
+  - The user rotates the key yearly. Garmin emails a reminder a week before.
+- **Ranged requests (accepted correction).** The function takes `{ from, to }` (at most 92 days) and queries one extra day on each side, because local vs GMT filtering is unverified. It reads 100 entries per page, up to 5 pages.
+  - The client groups strength activities by their `startTimeLocal` day.
+  - `useWatchDays(dates)` requests only dates it does not know yet, split into spans of at most 92 days.
+  - Only `ok` answers for past days are cached. Whether a day counts as past is decided when the request is made.
+  - Log passes `[today]`; History passes the shown sessions' dates.
+  - Why: showing Garmin only under the newest session did not meet the objective, and one request per day would scale with the list.
+- **Deploy.** The function is deployed with platform "Verify JWT" OFF, because the browser preflight carries no JWT. The function verifies the caller itself through `GET /auth/v1/user`.
 
 ## Constraints
 - Keep the existing auth, sync and gate contracts. The integration is optional and never blocks the app; offline or on error, the card stays hidden or shows a quiet note.
@@ -79,15 +89,13 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
 
 ## Tasks
 - [x] T0 Probe (user + parent, inline): the user created the Personal API key and ran the probe script. Findings are under "T0 findings".
-- [ ] T1 Domain (delegated writer):
-  - `WatchActivity` type and mapping from the Garmin payload (pure, vitest with a fixture derived from T0).
-  - Duration and heart-rate formatting.
-  - Port `WatchActivities` (`forDay(date)` → `{ enabled, activities, error? }`).
-- [ ] T2 Edge Function `supabase/functions/garmin/index.ts` and client adapter (delegated writer):
-  - Function: CORS, JWT verification, owner gate, token exchange, list for a date, field whitelist.
-  - Adapter: `supabase.functions.invoke`, with a no-op adapter when accounts are unavailable.
-- [ ] T3 UI (delegated writer): day activity card in Log and History, with missing-data, multiple-activity and key-expired states. Hidden when not enabled.
-- [ ] T4 Real test: the user sets the secrets `GARMIN_API_KEY` and `GARMIN_OWNER_ID`, deploys the function, and sees a Fuerza activity next to the day's workout.
+- [x] T1 Domain (delegated writer; writer trigger: 5 files): `src/watch/` mapping and selector, port, duration/kcal/ppm formatters, synthetic fixture. Commit 881df6d.
+- [x] T2 Edge Function and adapter (delegated writer; 4 files): `supabase/functions/garmin/index.ts` (CORS, `/auth/v1/user`, owner gate, token cache, whitelist), the `functions.invoke` adapter (404 maps to disabled) and `services.watch`. Commit 35a2d0a.
+- [x] T3 UI (delegated writer; 5 files): `WatchActivityCards` in Log (end of screen) and History. Commit 697a7d3. Correction cb73c2a:
+  - History shows the card under every listed session, using ranged requests.
+  - Review fixes.
+  - Tests for the cache rules and the card states.
+- [ ] T4 Real test: the user sets the secrets `GARMIN_API_KEY` and `GARMIN_OWNER_ID`, deploys the function with "Verify JWT" off, and sees a Fuerza activity in Log and History. Also verify the "Ver en Garmin Connect" link pattern.
 
 ## User actions needed
 - [x] Create the Personal API key at connect.garmin.com/app/settings/personalApiToken. Keep it in a password manager and never paste it in chat.
@@ -97,3 +105,10 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
 ## Progress
 - 2026-12-08: the user chose owner-only. Research done (official Python client source, Personal API FAQ). Strava plan parked. Doc created (dcee90d).
 - 2026-12-08: T0 done. The second probe run returned 200 on token, types, list and detail. Field names verified (see T0 findings). Next: T1–T3, one delegated writer with one work-unit commit per task.
+- 2026-12-08: T1–T3 done with one delegated writer.
+  - Checks after each task: `npx tsc --noEmit` clean; `npm test -- --run` passing (408 after T3); `npm run build` OK.
+  - Verification: RDD is off globally. The assessment was "unassessable" (untracked `.atl/`), so it was treated as high and an independent read-only reviewer ran.
+  - Review result: nothing blocking (owner gate, no key or personal-field leak, auth sound). It found two should-fix items and several nits: a `disabled` answer was cached, "past" was decided at resolve time, a token 400 was shown as `key_rejected`, and the hook and card had no tests.
+  - Bounded correction cb73c2a fixed those and added History ranged requests: 29 files, 422 tests passing, tsc clean, build OK. Parent spot check: `npm test -- --run` gave 422 passed.
+  - Not verified: the Edge Function has not been run (no Deno runner, no remote calls). It will be exercised in T4.
+  - Next: T4.
