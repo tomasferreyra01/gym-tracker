@@ -49,11 +49,11 @@ export function WatchActivityCards({ range, date }: { range: WatchRange | undefi
   return (
     <section className="section" aria-label="Garmin">
       <h2 className="section-label watch-label">
-        {/* Garmin's official standard logo, in the white or black version its style guide allows for the
-            theme. Only trimmed to its letters and scaled; its clear space comes from the layout. Shown only
-            where Garmin data is. */}
+        {/* Garmin's logo, only scaled (never recolored): the white delta logo on dark, Garmin's official
+            black standard wordmark on light until a black delta version is available. Its clear space comes
+            from the layout. Shown only where Garmin data is. */}
         <picture>
-          <source srcSet={garminLogoWhite} media="(prefers-color-scheme: dark)" />
+          <source srcSet={garminLogoWhite} media="(prefers-color-scheme: dark)" width={81} height={22} />
           <img className="watch-logo" src={garminLogoBlack} alt="Garmin" width={98} height={14} />
         </picture>
       </h2>
