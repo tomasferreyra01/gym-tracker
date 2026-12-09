@@ -12,7 +12,8 @@ import { ExercisePicker } from '../shared/ExercisePicker';
 import { PlusIcon } from '../shared/icons';
 import { RoutineChips } from '../shared/RoutineChips';
 import { ExerciseSection } from './ExerciseSection';
-import { WatchActivityCards } from '../watch/WatchActivityCard';
+import { WatchActivityCards, WatchKeyNote } from '../watch/WatchActivityCard';
+import { useWatchDays } from '../watch/useWatchDays';
 import { TodayHero } from './TodayHero';
 
 /** "Martes, 8 dic": es-AR writes weekdays in lowercase, the rest of the app capitalizes them. */
@@ -54,6 +55,9 @@ export function LogScreen({ active, dataVersion }: Props) {
   const [reveal, setReveal] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerMode>(null);
   const [catalog, setCatalog] = useState<string[]>([]);
+
+  const todayOnly = useMemo(() => [date], [date]);
+  const watchRange = useWatchDays(todayOnly, active);
 
   const latest = useRef(0);
   const reload = useCallback(async () => {
@@ -169,7 +173,8 @@ export function LogScreen({ active, dataVersion }: Props) {
         </>
       )}
 
-      <WatchActivityCards date={date} active={active} />
+      <WatchActivityCards range={watchRange} date={date} />
+      <WatchKeyNote range={watchRange} />
 
       {picker && (
         <ExercisePicker

@@ -53,11 +53,18 @@ export function toWatchActivity(raw: unknown): TypedActivity | undefined {
   };
 }
 
-/** The strength activities that started on `date` ("YYYY-MM-DD", local), earliest first. */
-export function strengthOnDay(entries: unknown[], date: string): WatchActivity[] {
-  return entries
-    .map(toWatchActivity)
-    .filter((a): a is TypedActivity => a !== undefined && a.typeKey === STRENGTH_TYPE && a.start.startsWith(`${date} `))
-    .sort((a, b) => a.start.localeCompare(b.start))
-    .map(({ typeKey: _type, ...activity }) => activity);
+/**
+ * The strength activities that started on each local day of [from, to] ("YYYY-MM-DD"), earliest
+ * first. Days without any are absent; entries outside the range (the request is widened) are dropped.
+ */
+export function strengthByDay(entries: unknown[], from: string, to: string): Record<string, WatchActivity[]> {
+  const byDay: Record<string, WatchActivity[]> = {};
+  const strength = entries.map(toWatchActivity).filter((a): a is TypedActivity => a !== undefined && a.typeKey === STRENGTH_TYPE);
+  for (const { typeKey: _type, ...activity } of strength) {
+    const day = activity.start.slice(0, 10);
+    if (day < from || day > to) continue;
+    (byDay[day] ??= []).push(activity);
+  }
+  for (const list of Object.values(byDay)) list.sort((a, b) => a.start.localeCompare(b.start));
+  return byDay;
 }

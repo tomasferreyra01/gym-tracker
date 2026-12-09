@@ -1,4 +1,4 @@
-// Edge Function `garmin`: the owner's Garmin activities for one day.
+// Edge Function `garmin`: the owner's Garmin activities for a range of days (at most 92).
 //
 // Self-contained on purpose (no local imports) so it can be pasted into the Supabase dashboard editor.
 // Secrets to set: GARMIN_API_KEY (Garmin Personal API key) and GARMIN_OWNER_ID (the owner's Supabase user id).
@@ -23,6 +23,18 @@ let cached: { token: string; expMs: number } | undefined;
 
 class KeyRejected extends Error {}
 
+const DAY_MS = 86_400_000;
+const MAX_SPAN_DAYS = 92;
+
+/** Strict "YYYY-MM-DD" that is a real calendar day, as UTC milliseconds; undefined otherwise. */
+function dayMs(value: unknown): number | undefined {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== value ? undefined : ms;
+}
+
+const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
 /** Expiry of a JWT in ms (payload `exp`, base64url), 0 when unreadable. */
 function jwtExpiryMs(jwt: string): number {
   try {
@@ -41,7 +53,8 @@ async function garminToken(apiKey: string): Promise<string> {
     headers: { Accept: '*/*', Authorization: `ApiKey ${apiKey}` },
     body: new Uint8Array(0),
   });
-  if ([400, 401, 403].includes(res.status)) throw new KeyRejected();
+  // Only 401/403 mean the key is bad; a 400 is a malformed request and must not tell the owner to rotate it.
+  if (res.status === 401 || res.status === 403) throw new KeyRejected();
   if (!res.ok) throw new Error('token');
   const token = (await res.text()).trim(); // the body is the raw JWT, not JSON
   if (!token) throw new Error('token');
@@ -49,14 +62,13 @@ async function garminToken(apiKey: string): Promise<string> {
   return token;
 }
 
-async function listDay(apiKey: string, date: string): Promise<unknown[]> {
-  // No activity type filter: strength_training is a subtype and the client keeps only those.
-  const url = `${LIST_URL}?start=0&limit=20&startDate=${date}&endDate=${date}`;
+/** One page of the activity list; a stale token (401) is exchanged again once. */
+async function listPage(apiKey: string, url: string): Promise<unknown[]> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const token = await garminToken(apiKey);
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
     if (res.status === 401 && attempt === 0) {
-      cached = undefined; // stale token: exchange again once
+      cached = undefined;
       continue;
     }
     if (!res.ok) throw new Error('list');
@@ -64,6 +76,25 @@ async function listDay(apiKey: string, date: string): Promise<unknown[]> {
     return Array.isArray(body) ? body : [];
   }
   throw new Error('list');
+}
+
+const PAGE = 100;
+const MAX_PAGES = 5;
+
+/**
+ * Every activity between `from` and `to`. Garmin may filter by local or GMT start (unverified), so the
+ * query is widened by a day on each side and the client keeps the days it wants. No activity type
+ * filter: strength_training is a subtype and the client keeps only those.
+ */
+async function listRange(apiKey: string, from: string, to: string): Promise<unknown[]> {
+  const all: unknown[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const url = `${LIST_URL}?start=${page * PAGE}&limit=${PAGE}&startDate=${addDays(from, -1)}&endDate=${addDays(to, 1)}`;
+    const entries = await listPage(apiKey, url);
+    all.push(...entries);
+    if (entries.length < PAGE) break;
+  }
+  return all;
 }
 
 /** Only these fields leave the function; owner names, ids and avatars are never forwarded. */
@@ -103,15 +134,17 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
 
-  let date: unknown;
+  let body: { from?: unknown; to?: unknown } | undefined;
   try {
-    date = (await req.json())?.date;
+    body = await req.json();
   } catch {
     /* handled below */
   }
-  const valid =
-    typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(`${date}T00:00:00Z`)) && new Date(`${date}T00:00:00Z`).toISOString().startsWith(date);
-  if (!valid) return json({ error: 'bad_request' }, 400);
+  const fromMs = dayMs(body?.from);
+  const toMs = dayMs(body?.to);
+  if (fromMs === undefined || toMs === undefined || fromMs > toMs || (toMs - fromMs) / DAY_MS + 1 > MAX_SPAN_DAYS) {
+    return json({ error: 'bad_request' }, 400);
+  }
 
   const userId = await callerId(req);
   if (!userId) return json({ error: 'unauthorized' }, 401);
@@ -122,7 +155,7 @@ Deno.serve(async (req) => {
   if (!ownerId || !apiKey || userId !== ownerId) return json({ enabled: false });
 
   try {
-    const entries = await listDay(apiKey, date as string);
+    const entries = await listRange(apiKey, body!.from as string, body!.to as string);
     return json({ enabled: true, activities: entries.filter((e) => e && typeof e === 'object').map(whitelist) });
   } catch (e) {
     return json({ enabled: true, error: e instanceof KeyRejected ? 'key_rejected' : 'unavailable' });

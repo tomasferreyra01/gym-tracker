@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createGarminWatchActivities, toWatchDay } from './garminWatch';
+import { createGarminWatchActivities, toWatchRange } from './garminWatch';
 
 const entry = (over: Record<string, unknown> = {}) => ({
   activityId: 1001,
@@ -13,49 +13,49 @@ const entry = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-describe('toWatchDay', () => {
-  it('maps an enabled answer, keeping only strength of that day', () => {
-    const day = toWatchDay({ enabled: true, activities: [entry(), entry({ activityId: 1002, typeKey: 'running' }), entry({ activityId: 1003, startTimeLocal: '2026-12-02 09:00:00' })] }, '2026-12-01');
-    expect(day).toEqual({ status: 'ok', activities: [expect.objectContaining({ id: '1001', durationSec: 3600 })] });
+describe('toWatchRange', () => {
+  it('maps an enabled answer, keeping only strength inside the range, by day', () => {
+    const range = toWatchRange(
+      { enabled: true, activities: [entry(), entry({ activityId: 1002, typeKey: 'running' }), entry({ activityId: 1003, startTimeLocal: '2026-12-02 09:00:00' }), entry({ activityId: 1004, startTimeLocal: '2026-12-09 09:00:00' })] },
+      '2026-12-01',
+      '2026-12-02',
+    );
+    expect(range).toEqual({
+      status: 'ok',
+      byDay: { '2026-12-01': [expect.objectContaining({ id: '1001', durationSec: 3600 })], '2026-12-02': [expect.objectContaining({ id: '1003' })] },
+    });
   });
   it('is disabled when the function says so, or answers something unexpected', () => {
-    expect(toWatchDay({ enabled: false }, '2026-12-01')).toEqual({ status: 'disabled' });
-    expect(toWatchDay(null, '2026-12-01')).toEqual({ status: 'disabled' });
-    expect(toWatchDay('x', '2026-12-01')).toEqual({ status: 'disabled' });
+    expect(toWatchRange({ enabled: false }, 'a', 'b')).toEqual({ status: 'disabled' });
+    expect(toWatchRange(null, 'a', 'b')).toEqual({ status: 'disabled' });
+    expect(toWatchRange('x', 'a', 'b')).toEqual({ status: 'disabled' });
   });
   it('maps function errors', () => {
-    expect(toWatchDay({ enabled: true, error: 'key_rejected' }, 'd')).toEqual({ status: 'error', reason: 'key_rejected' });
-    expect(toWatchDay({ enabled: true, error: 'unavailable' }, 'd')).toEqual({ status: 'error', reason: 'unavailable' });
-    expect(toWatchDay({ enabled: true }, 'd')).toEqual({ status: 'error', reason: 'unavailable' });
+    expect(toWatchRange({ enabled: true, error: 'key_rejected' }, 'a', 'b')).toEqual({ status: 'error', reason: 'key_rejected' });
+    expect(toWatchRange({ enabled: true, error: 'unavailable' }, 'a', 'b')).toEqual({ status: 'error', reason: 'unavailable' });
+    expect(toWatchRange({ enabled: true }, 'a', 'b')).toEqual({ status: 'error', reason: 'unavailable' });
   });
 });
 
 describe('createGarminWatchActivities', () => {
-  const adapter = (invoke: () => Promise<{ data: unknown; error: unknown }>, signedIn = true) => ({
-    invoke: vi.fn(invoke),
-    port: createGarminWatchActivities({ invoke }, () => signedIn),
-  });
+  const port = (invoke: () => Promise<{ data: unknown; error: unknown }>) => createGarminWatchActivities({ invoke }, () => true);
 
   it('does not call the function while signed out', async () => {
     const invoke = vi.fn();
-    const port = createGarminWatchActivities({ invoke }, () => false);
-    expect(await port.forDay('2026-12-01')).toEqual({ status: 'disabled' });
+    expect(await createGarminWatchActivities({ invoke }, () => false).forRange('2026-12-01', '2026-12-02')).toEqual({ status: 'disabled' });
     expect(invoke).not.toHaveBeenCalled();
   });
-  it('passes the date and maps the answer', async () => {
+  it('passes the range and maps the answer', async () => {
     const invoke = vi.fn().mockResolvedValue({ data: { enabled: true, activities: [entry()] }, error: null });
-    const day = await createGarminWatchActivities({ invoke }, () => true).forDay('2026-12-01');
-    expect(invoke).toHaveBeenCalledWith('garmin', { body: { date: '2026-12-01' } });
-    expect(day.status).toBe('ok');
+    const range = await createGarminWatchActivities({ invoke }, () => true).forRange('2026-12-01', '2026-12-01');
+    expect(invoke).toHaveBeenCalledWith('garmin', { body: { from: '2026-12-01', to: '2026-12-01' } });
+    expect(range.status).toBe('ok');
   });
   it('treats a 404 (not deployed) as disabled', async () => {
-    const { port } = adapter(() => Promise.resolve({ data: null, error: { context: { status: 404 } } }));
-    expect(await port.forDay('2026-12-01')).toEqual({ status: 'disabled' });
+    expect(await port(() => Promise.resolve({ data: null, error: { context: { status: 404 } } })).forRange('a', 'b')).toEqual({ status: 'disabled' });
   });
   it('maps other errors and thrown failures to unavailable', async () => {
-    const http = adapter(() => Promise.resolve({ data: null, error: { context: { status: 500 } } }));
-    expect(await http.port.forDay('d')).toEqual({ status: 'error', reason: 'unavailable' });
-    const offline = adapter(() => Promise.reject(new Error('offline')));
-    expect(await offline.port.forDay('d')).toEqual({ status: 'error', reason: 'unavailable' });
+    expect(await port(() => Promise.resolve({ data: null, error: { context: { status: 500 } } })).forRange('a', 'b')).toEqual({ status: 'error', reason: 'unavailable' });
+    expect(await port(() => Promise.reject(new Error('offline'))).forRange('a', 'b')).toEqual({ status: 'error', reason: 'unavailable' });
   });
 });

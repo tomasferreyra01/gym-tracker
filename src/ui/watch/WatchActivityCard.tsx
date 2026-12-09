@@ -1,6 +1,6 @@
 import type { WatchActivity } from '../../watch/domain/activity';
 import { fmtCalories, fmtHeartRate, fmtWatchDuration } from '../format';
-import { useWatchDay } from './useWatchDay';
+import type { WatchRange } from '../../watch/application/ports';
 
 /** Kept in one place: the web address pattern of an activity in Garmin Connect is not verified yet. */
 export const garminActivityUrl = (id: string) => `https://connect.garmin.com/modern/activity/${id}`;
@@ -29,32 +29,33 @@ function ActivityCard({ activity }: { activity: WatchActivity }) {
       </dl>
       <a className="watch-link" href={garminActivityUrl(activity.id)} target="_blank" rel="noopener noreferrer">
         Ver en Garmin Connect
+        <span className="visually-hidden"> (se abre en otra pestaña)</span>
       </a>
     </div>
   );
 }
 
-/**
- * The owner's strength activities of `date`, as read by the watch. Renders nothing while loading,
- * for anyone else, with no activity or when Garmin is unreachable; only a rejected key is said out loud.
- */
-export function WatchActivityCards({ date, active }: { date: string; active: boolean }) {
-  const day = useWatchDay(date, active);
-  if (!day || day.status === 'disabled') return null;
-  if (day.status === 'error') {
-    return day.reason === 'key_rejected' ? (
-      <section className="section" aria-label="Garmin">
-        <p className="section-note">Garmin rechazó la clave. Puede haber vencido: creá una nueva en Garmin Connect y actualizala en Supabase.</p>
-      </section>
-    ) : null;
-  }
-  if (day.activities.length === 0) return null;
+/** The strength activities of `date` in a shared answer; nothing while loading, for anyone else, or with none. */
+export function WatchActivityCards({ range, date }: { range: WatchRange | undefined; date: string }) {
+  if (range?.status !== 'ok') return null;
+  const activities = range.byDay[date] ?? [];
+  if (activities.length === 0) return null;
   return (
     <section className="section" aria-label="Garmin">
       <h2 className="section-label">Garmin</h2>
-      {day.activities.map((a) => (
+      {activities.map((a) => (
         <ActivityCard key={a.id} activity={a} />
       ))}
+    </section>
+  );
+}
+
+/** Said once per screen, and only when Garmin refused the key; every other failure stays quiet. */
+export function WatchKeyNote({ range }: { range: WatchRange | undefined }) {
+  if (range?.status !== 'error' || range.reason !== 'key_rejected') return null;
+  return (
+    <section className="section" aria-label="Garmin">
+      <p className="section-note">Garmin rechazó la clave. Puede haber vencido: creá una nueva en Garmin Connect y actualizala en Supabase.</p>
     </section>
   );
 }
