@@ -123,3 +123,9 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
   - "Ver en Garmin Connect" is a 44 px link row with an `ArrowUpRightIcon`.
   - Checks: tsc clean, 422/422 tests, build OK. Parent spot check: tests 422 passed.
   - The branch was pushed for the preview at the user's request ("Pushea todo").
+- 2026-12-09: logo changed after user feedback, commit dcd814d:
+  - The boxed tag looked bad. The user offered the old delta logo, which has a white background, black letters and is not usable on dark.
+  - Garmin's Consumer Brand Style Guide (V.10.2025) defines two logos: "Standard" (wordmark, no delta) and "Garmin Tag", each only in black or white.
+  - Now: the official Standard wordmark from `Garmin-Logo-Without-Delta.zip`, trimmed of its built-in clear space and scaled to 330×47. White in dark mode and black in light mode, through `<picture>`. Shown 14 px tall and aligned with the card edge, with 14 px clear space below.
+  - "Ver en Garmin Connect" is now semibold in `--accent-2`.
+  - Checks: tsc clean, 422/422 tests, build OK. Pushed for the preview.
