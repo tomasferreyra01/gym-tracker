@@ -35,14 +35,31 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
   - Detail: `GET /activity-service/activity/{id}`.
   - Type list: `GET /activity-service/activity/activityTypes/simple`. Keys are snake_case, for example `trail_running`.
 - **Terms:** "for personal use", the user's own data, "not intended for commercial applications serving multiple end users". That fits owner-only use.
-- **UNVERIFIED:**
-  - Activity field names, the strength type key, and whether the list already carries calories and HR (resolved by T0).
-  - Rate limits, history depth, CORS, the full key terms, and the web URL pattern for an activity.
+- **UNVERIFIED:** rate limits, history depth, CORS, the full key terms, the web URL pattern for an activity, and whether `startDate`/`endDate` filter by local or GMT start.
+
+## T0 findings (2026-12-08, the owner's real responses)
+- **Token:** worked with an empty POST that sends `Content-Length: 0`, like the official client. The first probe got HTTP 400, either at the token step (no `Content-Length`) or at the list step (`activityType=strength_training`, which is a subtype). That run could not tell which.
+- **Strength type:** the type catalog has `{"key":"strength_training","parent":"fitness_equipment"}`. In list entries it appears as `activityType: { typeId: 13, typeKey: "strength_training", parentTypeId: 29 }`. Filter it locally by `activityType.typeKey`. Do not pass it as `activityType=` (it is a subtype).
+- **The list already carries everything needed,** so no detail call is required. Per entry:
+  - `activityId` (number, e.g. 25292375670)
+  - `activityName` ("Fuerza")
+  - `startTimeLocal` and `startTimeGMT` (`"YYYY-MM-DD HH:mm:ss"`)
+  - `duration` (seconds, float)
+  - `calories` (kcal, float)
+  - `averageHR` and `maxHR` (bpm, float)
+- **Optional fields:** some are `null` (`deviceId`, `locationName`, `startLatitude`). Indoor strength has no GPS.
+- **Personal fields to strip:** the list also carries `ownerFullName`, `ownerDisplayName`, `ownerId` and `ownerProfileImageUrl*`. The function must forward only a field whitelist.
+- **Extras available (not in scope):** `totalSets`, `totalReps`, `summarizedExerciseSets` (auto-detected exercise categories), training effect, HR time in zones.
+- **Detail endpoint:** adds `minHR` and `timeZoneUnitDTO`. Not needed.
+- **Sample files** (personal, never committed): `garmin-list.json` and `garmin-detail.json` in the session scratchpad.
 
 ## Design decisions
 - **The key stays server-side.** It lives only in Supabase Edge Function secrets, set by the user in the dashboard. It never goes into chat, code, the browser or git. Calling Garmin from the browser is ruled out (long-lived secret; CORS unknown).
 - **Owner gate on the server.** The function verifies the caller's JWT and compares the user id with `GARMIN_OWNER_ID`. Anyone else gets `{ enabled: false }`, and the client renders nothing. Friends never see the feature.
-- **Thin function, tested mapping.** The function is one Deno file that can be pasted in the dashboard editor. It forwards the day's activities trimmed to a whitelist of fields. Mapping to the domain type, formatting and missing-data handling live in `src/` with vitest tests built from the T0 sample.
+- **Thin function, tested mapping.** The function is one Deno file that can be pasted in the dashboard editor.
+  - It lists the day with `startDate=endDate=<date>` and no type filter.
+  - It forwards only whitelisted fields (`activityId`, `activityName`, `activityType.typeKey`, `startTimeLocal`, `duration`, `calories`, `averageHR`, `maxHR`).
+  - Mapping, the strength filter, matching the day by the `startTimeLocal` date, formatting and missing data live in `src/` with vitest tests on a synthetic fixture shaped like the T0 sample (no personal values).
 - **No new tables.** The token is exchanged per invocation and reused while the function instance is warm. Results are fetched live per day.
 - **Key expiry.** When Garmin refuses the key, the function returns `{ enabled: true, error: 'key_expired' }` and the card says so quietly. The user rotates the key yearly. Garmin emails a reminder a week before.
 
@@ -61,10 +78,7 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
 - Forecast is about 650 authored lines: domain + tests ~270, function ~120, adapter ~60, UI ~200.
 
 ## Tasks
-- [ ] T0 Probe (user + parent, inline):
-  - The user creates the Personal API key, with a 1-year expiry.
-  - The user runs the probe script in their own terminal. The key is typed hidden and sent only to Garmin.
-  - The parent reads the sample and records the real field names, the strength type key, and whether the list carries calories and HR.
+- [x] T0 Probe (user + parent, inline): the user created the Personal API key and ran the probe script. Findings are under "T0 findings".
 - [ ] T1 Domain (delegated writer):
   - `WatchActivity` type and mapping from the Garmin payload (pure, vitest with a fixture derived from T0).
   - Duration and heart-rate formatting.
@@ -76,9 +90,10 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
 - [ ] T4 Real test: the user sets the secrets `GARMIN_API_KEY` and `GARMIN_OWNER_ID`, deploys the function, and sees a Fuerza activity next to the day's workout.
 
 ## User actions needed
-- [ ] Create the Personal API key (1 year) at connect.garmin.com/app/settings/personalApiToken. Keep it in a password manager and never paste it in chat.
-- [ ] Run the probe script in a separate terminal and say when it is done.
+- [x] Create the Personal API key at connect.garmin.com/app/settings/personalApiToken. Keep it in a password manager and never paste it in chat.
+- [x] Run the probe script in a separate terminal.
 - [ ] Later: set the two secrets in Supabase and deploy the function from the dashboard.
 
 ## Progress
-- 2026-12-08: the user chose owner-only. Research done (official Python client source, Personal API FAQ). Strava plan parked. Doc created. Next: T0.
+- 2026-12-08: the user chose owner-only. Research done (official Python client source, Personal API FAQ). Strava plan parked. Doc created (dcee90d).
+- 2026-12-08: T0 done. The second probe run returned 200 on token, types, list and detail. Field names verified (see T0 findings). Next: T1–T3, one delegated writer with one work-unit commit per task.
