@@ -116,3 +116,10 @@ Show the day's strength activity, recorded as "Fuerza" on the Forerunner 165 Mus
 - 2026-12-08: the user asked whether to also label sets in Garmin Connect, or to sync Liftrack sets to Garmin.
   - Answer: no. Garmin calories are computed from heart rate and the user profile (Firstbeat), not from exercise labels; a forum report says labeling afterwards did not change calories.
   - The Personal API is read-only, so pushing sets to Garmin is not possible with it. Writing to Garmin stays out of scope.
+- 2026-12-09: UI polish after user feedback, commit 4e6d33c:
+  - The official Garmin tag PNG (black variant from Garmin's style-guide pack, scaled to 240×82, not altered) replaces the "Garmin" text label, per the API brand guidelines attribution rule.
+  - The header is now a 44 px row.
+  - Row dividers now apply inside `.kv-list`.
+  - "Ver en Garmin Connect" is a 44 px link row with an `ArrowUpRightIcon`.
+  - Checks: tsc clean, 422/422 tests, build OK. Parent spot check: tests 422 passed.
+  - The branch was pushed for the preview at the user's request ("Pushea todo").
