@@ -12,6 +12,7 @@ const note = (range: WatchRange | undefined) => renderToStaticMarkup(createEleme
 describe('WatchActivityCards', () => {
   it('renders nothing while loading, disabled, on error, or with no activity that day', () => {
     expect(cards(undefined)).toBe('');
+    for (const r of [{ status: 'disabled' }, { status: 'error', reason: 'unavailable' }] as WatchRange[]) expect(cards(r)).not.toContain('alt="Garmin"');
     expect(cards({ status: 'disabled' })).toBe('');
     expect(cards({ status: 'error', reason: 'unavailable' })).toBe('');
     expect(cards({ status: 'error', reason: 'key_rejected' })).toBe('');
@@ -20,6 +21,7 @@ describe('WatchActivityCards', () => {
 
   it('shows the header, the rows and a link that says it opens a new tab', () => {
     const html = cards({ status: 'ok', byDay: { '2026-12-01': [act()] } });
+    expect(html).toContain('alt="Garmin"');
     expect(html).toContain('Fuerza');
     expect(html).toContain('18:30');
     for (const text of ['Duración', '1 h 39 min', 'Calorías', '558 kcal', 'FC media', '112 ppm', 'FC máxima', '158 ppm']) expect(html).toContain(text);

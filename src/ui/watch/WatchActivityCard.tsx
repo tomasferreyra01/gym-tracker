@@ -1,6 +1,8 @@
 import type { WatchActivity } from '../../watch/domain/activity';
 import { fmtCalories, fmtHeartRate, fmtWatchDuration } from '../format';
 import type { WatchRange } from '../../watch/application/ports';
+import { ArrowUpRightIcon } from '../shared/icons';
+import garminTag from './garmin-tag.png';
 
 /** Kept in one place: the web address pattern of an activity in Garmin Connect is not verified yet. */
 export const garminActivityUrl = (id: string) => `https://connect.garmin.com/modern/activity/${id}`;
@@ -28,8 +30,11 @@ function ActivityCard({ activity }: { activity: WatchActivity }) {
         ))}
       </dl>
       <a className="watch-link" href={garminActivityUrl(activity.id)} target="_blank" rel="noopener noreferrer">
-        Ver en Garmin Connect
-        <span className="visually-hidden"> (se abre en otra pestaña)</span>
+        <span>
+          Ver en Garmin Connect
+          <span className="visually-hidden"> (se abre en otra pestaña)</span>
+        </span>
+        <ArrowUpRightIcon size={18} />
       </a>
     </div>
   );
@@ -42,7 +47,10 @@ export function WatchActivityCards({ range, date }: { range: WatchRange | undefi
   if (activities.length === 0) return null;
   return (
     <section className="section" aria-label="Garmin">
-      <h2 className="section-label">Garmin</h2>
+      <h2 className="section-label">
+        {/* Garmin's official tag, only scaled (never recolored or cropped), shown only where Garmin data is. */}
+        <img className="watch-tag" src={garminTag} alt="Garmin" width={52} height={18} />
+      </h2>
       {activities.map((a) => (
         <ActivityCard key={a.id} activity={a} />
       ))}
